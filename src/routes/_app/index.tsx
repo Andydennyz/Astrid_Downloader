@@ -140,7 +140,7 @@ function OverviewPage() {
               We're making some improvements!
             </p>
             <p>
-              MediaDock is currently undergoing backend maintenance as we work
+              MediaDock is currently undergoing backend maintenance as i work
               on infrastructure improvements and system upgrades to deliver a
               faster, more reliable experience.
             </p>
@@ -164,12 +164,12 @@ function OverviewPage() {
               unaffected by this maintenance.
             </p>
             <p>
-              We apologize for the inconvenience and appreciate your patience
-              while we work behind the scenes.
+              I apologize for the inconvenience and appreciate your patience
+              while i work behind the scenes.
             </p>
             <p>
-              We'll be back soon!
-              <br />— The MediaDock Team
+              MediaDock will be back soon!
+              <br />— Dev AndyDennis.
             </p>
             <p>Thank you for being part of MediaDock.</p>
           </AlertDescription>
