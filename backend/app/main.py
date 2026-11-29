@@ -59,6 +59,7 @@ app = FastAPI(
 
 allowed_origins = {
     settings.frontend_url,
+    "https://media-dock.astrid-downloader.workers.dev",
     "https://media-dock-astrid-downloader.workers.dev",
     "http://localhost:5173",
     "http://127.0.0.1:5173",
