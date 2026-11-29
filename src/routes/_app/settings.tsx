@@ -9,6 +9,7 @@ import { Switch } from "@/components/ui/switch.tsx";
 import { SETTINGS_QUERY_KEY, useSettings } from "@/hooks/use-media-data.ts";
 import { getServices, type AppSettings } from "@/services/index.ts";
 import { errorMessage } from "@/services/errors.ts";
+import { usePlaybackPreferences } from "@/hooks/use-playback-preferences.ts";
 import {
   BROWSER_DOWNLOADS_MODE,
   NATIVE_DOCUMENTS_MODE,
@@ -37,6 +38,7 @@ function Page() {
   const queryClient = useQueryClient();
   const settingsQuery = useSettings();
   const settings = settingsQuery.data;
+  const playback = usePlaybackPreferences();
   const [deviceFolder, setDeviceFolder] = useState<string | null>(null);
 
   useEffect(() => {
@@ -71,6 +73,16 @@ function Page() {
       queryClient.setQueryData(SETTINGS_QUERY_KEY, next);
     } catch (error) {
       toast.error(errorMessage(error, "Could not save your settings."));
+    }
+  };
+
+  const updatePlayback = (
+    changes: Partial<typeof playback.preferences>,
+  ) => {
+    try {
+      playback.update(changes);
+    } catch (error) {
+      toast.error(errorMessage(error, "Could not save playback settings."));
     }
   };
 
@@ -320,6 +332,216 @@ function Page() {
             <SettingsRow label="Embed audio metadata" hint="Store artist and album metadata in audio files.">
               <Switch checked={settings.advanced.embedAudioMetadata} onCheckedChange={(checked) => void update((current) => ({ ...current, advanced: { ...current.advanced, embedAudioMetadata: Boolean(checked) } }))} />
             </SettingsRow>
+          </div>
+        </Panel>
+
+        <Panel className="p-5">
+          <div className="mb-4 flex items-center justify-between">
+            <h3 className="text-lg font-semibold">Playback & controls</h3>
+          </div>
+          {playback.error && (
+            <div
+              role="alert"
+              className="mb-4 flex flex-wrap items-center justify-between gap-3 rounded-lg border border-destructive/40 bg-destructive/10 p-3 text-sm text-destructive"
+            >
+              <span>{playback.error}</span>
+              <Button
+                type="button"
+                variant="outline"
+                size="sm"
+                onClick={playback.reload}
+              >
+                Retry
+              </Button>
+            </div>
+          )}
+          <div className="space-y-4">
+            <SettingsRow
+              label="Resume playback"
+              hint="Save the position for each media item and continue from there next time."
+            >
+              <Switch
+                aria-label="Resume playback"
+                checked={playback.preferences.resumePlayback}
+                disabled={!playback.ready || Boolean(playback.error)}
+                onCheckedChange={(checked) =>
+                  updatePlayback({ resumePlayback: checked })
+                }
+              />
+            </SettingsRow>
+            <SettingsRow
+              label="Repeat mode"
+              hint="Default playback behavior for repeatable tracks and playlists."
+            >
+              <select
+                aria-label="Default repeat mode"
+                value={playback.preferences.repeatMode}
+                disabled={!playback.ready || Boolean(playback.error)}
+                onChange={(event) => {
+                  const value = event.target.value;
+                  if (value === "off" || value === "one" || value === "all") {
+                    updatePlayback({ repeatMode: value });
+                  }
+                }}
+                className="h-10 w-full rounded-xl border border-border bg-background px-3 text-sm focus:border-primary disabled:opacity-50"
+              >
+                <option value="off">Off</option>
+                <option value="one">Repeat one</option>
+                <option value="all">Repeat all</option>
+              </select>
+            </SettingsRow>
+            <SettingsRow
+              label="Shuffle audio queue"
+              hint="Randomize the next audio track while preserving the current track."
+            >
+              <Switch
+                aria-label="Shuffle audio queue"
+                checked={playback.preferences.shufflePlayback}
+                disabled={!playback.ready || Boolean(playback.error)}
+                onCheckedChange={(checked) =>
+                  updatePlayback({ shufflePlayback: checked })
+                }
+              />
+            </SettingsRow>
+            <SettingsRow
+              label="Volume gestures"
+              hint="Enable right-edge swipes to control player volume."
+            >
+              <Switch
+                aria-label="Volume gestures"
+                checked={playback.preferences.volumeGestures}
+                disabled={!playback.ready || Boolean(playback.error)}
+                onCheckedChange={(checked) =>
+                  updatePlayback({ volumeGestures: checked })
+                }
+              />
+            </SettingsRow>
+            <SettingsRow
+              label="Brightness gestures"
+              hint="Enable left-edge swipes to adjust video brightness; device display brightness is not changed."
+            >
+              <Switch
+                aria-label="Brightness gestures"
+                checked={playback.preferences.brightnessGestures}
+                disabled={!playback.ready || Boolean(playback.error)}
+                onCheckedChange={(checked) =>
+                  updatePlayback({ brightnessGestures: checked })
+                }
+              />
+            </SettingsRow>
+            <SettingsRow
+              label="Swipe to seek"
+              hint="Allow horizontal swipes across the player to seek."
+            >
+              <Switch
+                aria-label="Swipe to seek"
+                checked={playback.preferences.swipeToSeek}
+                disabled={!playback.ready || Boolean(playback.error)}
+                onCheckedChange={(checked) =>
+                  updatePlayback({ swipeToSeek: checked })
+                }
+              />
+            </SettingsRow>
+            <SettingsRow
+              label="Two-finger zoom"
+              hint="Allow pinch gestures to zoom video."
+            >
+              <Switch
+                aria-label="Two-finger zoom"
+                checked={playback.preferences.twoFingerZoom}
+                disabled={!playback.ready || Boolean(playback.error)}
+                onCheckedChange={(checked) =>
+                  updatePlayback({ twoFingerZoom: checked })
+                }
+              />
+            </SettingsRow>
+            <SettingsRow
+              label="Double-tap to seek"
+              hint="Use double-taps to jump by the selected interval."
+            >
+              <Switch
+                aria-label="Double-tap to seek"
+                checked={playback.preferences.doubleTapToSeek}
+                disabled={!playback.ready || Boolean(playback.error)}
+                onCheckedChange={(checked) =>
+                  updatePlayback({ doubleTapToSeek: checked })
+                }
+              />
+            </SettingsRow>
+            <SettingsRow label="Double-tap seek interval">
+              <select
+                aria-label="Double-tap seek interval"
+                value={playback.preferences.doubleTapSeekSeconds}
+                disabled={!playback.ready || Boolean(playback.error)}
+                onChange={(event) =>
+                  updatePlayback({
+                    doubleTapSeekSeconds: Number(event.target.value),
+                  })
+                }
+                className="h-10 w-full rounded-xl border border-border bg-background px-3 text-sm focus:border-primary disabled:opacity-50"
+              >
+                {[5, 10, 15, 30].map((seconds) => (
+                  <option key={seconds} value={seconds}>
+                    {seconds} seconds
+                  </option>
+                ))}
+              </select>
+            </SettingsRow>
+            <SettingsRow
+              label="Audio delay"
+              hint="Saved offset for upcoming audio sync controls; negative values move audio earlier."
+            >
+              <div className="flex items-center gap-3">
+                <input
+                  type="range"
+                  min={-500}
+                  max={500}
+                  step={10}
+                  value={playback.preferences.audioDelayMs}
+                  disabled={!playback.ready || Boolean(playback.error)}
+                  aria-label="Audio delay offset"
+                  onChange={(event) =>
+                    updatePlayback({ audioDelayMs: Number(event.target.value) })
+                  }
+                  className="min-w-0 flex-1 accent-primary disabled:opacity-50"
+                />
+                <span className="w-16 text-right text-sm tabular-nums">
+                  {playback.preferences.audioDelayMs} ms
+                </span>
+              </div>
+            </SettingsRow>
+            <SettingsRow
+              label="Audio boost"
+              hint="Set the maximum boost for supported playback pipelines. 100% is normal volume."
+            >
+              <div className="flex items-center gap-3">
+                <input
+                  type="range"
+                  min={100}
+                  max={200}
+                  step={5}
+                  value={playback.preferences.audioBoostPercent}
+                  disabled={!playback.ready || Boolean(playback.error)}
+                  aria-label="Audio boost limit"
+                  onChange={(event) =>
+                    updatePlayback({
+                      audioBoostPercent: Number(event.target.value),
+                    })
+                  }
+                  className="min-w-0 flex-1 accent-primary disabled:opacity-50"
+                />
+                <span className="w-12 text-right text-sm tabular-nums">
+                  {playback.preferences.audioBoostPercent}%
+                </span>
+              </div>
+            </SettingsRow>
+            <p className="text-xs text-muted-foreground">
+              Audio delay is saved for synchronized audio sources; a standalone
+              audio file has no separate video track to offset. Audio boost is
+              applied only after enabling the supported audio-processing
+              pipeline in the player. Device volume and brightness are not
+              changed until you use those gestures.
+            </p>
           </div>
         </Panel>
       </div>

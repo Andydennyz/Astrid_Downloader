@@ -1,13 +1,16 @@
 import { useMemo, useState } from "react";
 import { createFileRoute } from "@tanstack/react-router";
-import { Clapperboard, Search } from "lucide-react";
+import { Clapperboard, Play, Search } from "lucide-react";
 import { PageContainer, Panel } from "@/components/layout.tsx";
 import ViewModeToggle from "@/components/view-mode-toggle.tsx";
 import DataLoadError from "@/components/data-load-error.tsx";
 import { Skeleton } from "@/components/ui/skeleton.tsx";
 import { useLibrary } from "@/hooks/use-media-data.ts";
 import { formatBytes, formatDuration } from "@/lib/format.ts";
-import LibraryItemActions, { MediaSourceLink } from "./-components/library-item-actions.tsx";
+import LibraryItemActions, {
+  LibraryItemPreviewTrigger,
+  MediaSourceLink,
+} from "./-components/library-item-actions.tsx";
 
 export const Route = createFileRoute("/_app/video")({
   head: () => ({ meta: [{ title: "Video Downloads · MediaDock" }] }),
@@ -91,13 +94,20 @@ function Page() {
           <div className="grid gap-4 px-5 pb-5 md:grid-cols-2 2xl:grid-cols-3">
             {visible.map((item) => (
               <div key={item.id} className="overflow-hidden rounded-2xl border border-border bg-card/60">
-                <div className="relative h-48 overflow-hidden">
+                <LibraryItemPreviewTrigger
+                  item={item}
+                  videoQueue={visible}
+                  className="group relative h-48 w-full overflow-hidden focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-primary"
+                >
                   <img src={item.thumbnailUrl} alt={item.title} loading="lazy" decoding="async" className="h-full w-full object-cover" />
+                  <span className="pointer-events-none absolute inset-0 grid place-items-center bg-black/20 text-white transition group-hover:bg-black/35 group-focus-visible:bg-black/35">
+                    <Play className="size-12 fill-current drop-shadow" />
+                  </span>
                   <div className="absolute inset-x-0 bottom-0 flex items-center justify-between bg-gradient-to-t from-black/70 to-transparent px-3 py-2 text-[10px] text-white">
                     <span>{item.qualityLabel}</span>
                     <span>{formatDuration(item.durationSec)}</span>
                   </div>
-                </div>
+                </LibraryItemPreviewTrigger>
                 <div className="space-y-3 p-4">
                   <div>
                     <h3 className="text-base font-semibold">
@@ -113,7 +123,11 @@ function Page() {
                     <span>{item.extension.toUpperCase()}</span>
                     <span>{formatBytes(item.sizeBytes)}</span>
                   </div>
-                  <LibraryItemActions item={item} layout="grid" />
+                  <LibraryItemActions
+                    item={item}
+                    layout="grid"
+                    videoQueue={visible}
+                  />
                 </div>
               </div>
             ))}
@@ -122,7 +136,16 @@ function Page() {
           <div className="space-y-2 px-5 pb-5">
             {visible.map((item) => (
               <div key={item.id} className="flex flex-col gap-3 rounded-2xl border border-border bg-card/60 p-3 sm:flex-row sm:items-center">
-                <img src={item.thumbnailUrl} alt={item.title} loading="lazy" decoding="async" className="h-16 w-full rounded-xl object-cover sm:w-20" />
+                <LibraryItemPreviewTrigger
+                  item={item}
+                  videoQueue={visible}
+                  className="group relative h-16 w-full shrink-0 overflow-hidden rounded-xl focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-primary sm:w-20"
+                >
+                  <img src={item.thumbnailUrl} alt={item.title} loading="lazy" decoding="async" className="h-full w-full object-cover" />
+                  <span className="pointer-events-none absolute inset-0 grid place-items-center bg-black/20 text-white transition group-hover:bg-black/35 group-focus-visible:bg-black/35">
+                    <Play className="size-6 fill-current drop-shadow" />
+                  </span>
+                </LibraryItemPreviewTrigger>
                 <div className="min-w-0 flex-1">
                   <p className="truncate font-medium">
                     <MediaSourceLink
@@ -137,7 +160,11 @@ function Page() {
                   <span>{item.extension.toUpperCase()} · {item.qualityLabel}</span>
                   <span>{item.height ?? "—"}p · {formatDuration(item.durationSec)} · {formatBytes(item.sizeBytes)}</span>
                 </div>
-                <LibraryItemActions item={item} layout="list" />
+                <LibraryItemActions
+                  item={item}
+                  layout="list"
+                  videoQueue={visible}
+                />
               </div>
             ))}
           </div>

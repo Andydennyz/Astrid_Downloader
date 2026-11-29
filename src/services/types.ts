@@ -73,6 +73,19 @@ export type MediaPlaybackSource = {
   element: "audio" | "video";
   isHls: boolean;
   isObjectUrl?: boolean;
+  playbackId?: string;
+  sourceUrl?: string;
+  creator?: string;
+  thumbnailUrl?: string;
+  mediaInfo?: MediaInfo;
+  localFileDetails?: LocalMediaFileDetails;
+};
+
+export type LocalMediaFileDetails = {
+  filename: string;
+  mimeType: string;
+  durationSec: number;
+  sizeBytes: number;
 };
 
 /** The user's format choice, sent to the backend as preferences, not logic. */
@@ -155,6 +168,14 @@ export type LibraryItem = {
   sourceUrl: string;
   platform: Platform;
 };
+
+export type MediaQueueItem = Partial<LibraryItem> &
+  Pick<
+    LibraryItem,
+    "id" | "kind" | "filename" | "title" | "creator" | "thumbnailUrl"
+  > & {
+    localFileDetails?: LocalMediaFileDetails;
+  };
 
 export type HistoryStatus = "completed" | "failed" | "cancelled";
 

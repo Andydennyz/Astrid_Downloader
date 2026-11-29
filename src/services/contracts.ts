@@ -94,6 +94,10 @@ export type StatsService = {
   getOverview: (days: number) => Promise<OverviewStats>;
 };
 
+export type ConnectivityService = {
+  checkBackend: () => Promise<boolean>;
+};
+
 /** Local filesystem bridge. A desktop shell (Tauri, Electron, native) implements this. */
 export type FileSystemService = {
   openFile: (
@@ -101,10 +105,19 @@ export type FileSystemService = {
     filename: string,
     serverPath?: string,
   ) => Promise<MediaPlaybackSource | null>;
-  downloadFile: (itemId: string, filename: string, serverPath?: string) => Promise<void>;
+  downloadFile: (
+    itemId: string,
+    filename: string,
+    serverPath?: string,
+  ) => Promise<void>;
   removeFile: (itemId: string, filename: string) => Promise<void>;
   copyPath: (filename: string) => Promise<void>;
-  saveCompletedFile: (jobId: string, filename: string, serverPath: string, destination?: string) => Promise<string>;
+  saveCompletedFile: (
+    jobId: string,
+    filename: string,
+    serverPath: string,
+    destination?: string,
+  ) => Promise<string>;
   chooseFolder: () => Promise<string | null>;
   getFolderName: () => Promise<string | null>;
 };
@@ -122,6 +135,7 @@ export type AppServices = {
   library: LibraryService;
   history: HistoryService;
   stats: StatsService;
+  connectivity: ConnectivityService;
   fileSystem: FileSystemService;
   settings: SettingsService;
 };

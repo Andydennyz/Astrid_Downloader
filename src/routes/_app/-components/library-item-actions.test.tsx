@@ -25,7 +25,10 @@ vi.mock("@/services/index.ts", () => ({
   getServices: () => ({ settings: { get: getSettings } }),
 }));
 
-import LibraryItemActions, { MediaSourceLink } from "./library-item-actions.tsx";
+import LibraryItemActions, {
+  LibraryItemPreviewTrigger,
+  MediaSourceLink,
+} from "./library-item-actions.tsx";
 
 const item: LibraryItem = {
   id: "lib-1",
@@ -49,6 +52,20 @@ beforeEach(() => {
   getSettings.mockResolvedValue(DEFAULT_SETTINGS);
   start.mockResolvedValue(null);
   download.mockResolvedValue(undefined);
+});
+
+it("opens media when the library card preview target is activated", () => {
+  render(
+    <LibraryItemPreviewTrigger
+      item={item}
+      className="preview"
+    >
+      <img src={item.thumbnailUrl} alt={item.title} />
+    </LibraryItemPreviewTrigger>,
+  );
+
+  fireEvent.click(screen.getByRole("button", { name: `Play ${item.title}` }));
+  expect(open).toHaveBeenCalledWith(item.id, item.filename, item.filePath);
 });
 
 describe("library item actions", () => {

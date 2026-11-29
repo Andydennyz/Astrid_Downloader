@@ -12,6 +12,7 @@ export default defineConfig([
     ".output",
     ".tanstack",
     ".github",
+    "android/**/build/**",
     "**/_generated/*",
     "src/routeTree.gen.ts",
   ]),

@@ -112,6 +112,59 @@ def test_video_only_mode_falls_back_to_muxed_sources() -> None:
     assert selected[0]["format_id"] == "muxed"
 
 
+def test_mp4_download_prefers_phone_friendly_h264_and_aac_formats() -> None:
+    job = DownloadJob(
+        id="job-compatible",
+        user_id="user-1",
+        title="Compatible reel",
+        destination=".",
+        kind="video",
+        selection_json=json.dumps(
+            {"mode": "video+audio", "container": "mp4"}
+        ),
+    )
+    formats = [
+        {
+            "format_id": "av1",
+            "ext": "mp4",
+            "url": "https://example.com/av1",
+            "width": 1080,
+            "height": 1920,
+            "fps": 60,
+            "vcodec": "av01.0.08M.08",
+            "acodec": "none",
+        },
+        {
+            "format_id": "h264",
+            "ext": "mp4",
+            "url": "https://example.com/h264",
+            "width": 1080,
+            "height": 1920,
+            "fps": 30,
+            "vcodec": "avc1.640028",
+            "acodec": "none",
+        },
+        {
+            "format_id": "audio",
+            "ext": "m4a",
+            "url": "https://example.com/audio",
+            "vcodec": "none",
+            "acodec": "mp4a.40.2",
+        },
+    ]
+
+    sort_options = DownloadWorker._format_sort(job)
+    assert sort_options is not None
+    with yt_dlp.YoutubeDL({"quiet": True, "format_sort": sort_options}) as ydl:
+        selected = list(
+            ydl.build_format_selector(DownloadWorker()._pick_format(job))(
+                {"formats": formats, "incomplete": True}
+            )
+        )
+
+    assert selected[0]["format_id"] == "h264+audio"
+
+
 def test_custom_format_selection_rejects_format_expressions() -> None:
     job = DownloadJob(
         id="job-invalid-custom",

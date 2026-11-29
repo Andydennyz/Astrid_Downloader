@@ -28,6 +28,7 @@ import { findNav, pageTitle } from "@/lib/navigation.ts";
 import ActivityIndicator from "./activity-indicator.tsx";
 import NotificationsMenu from "./notifications-menu.tsx";
 import SearchPalette from "./search-palette.tsx";
+import { BackendStatus } from "./backend-status.tsx";
 import { useAuth } from "@/hooks/use-auth.ts";
 
 export default function TopBar({
@@ -47,9 +48,11 @@ export default function TopBar({
   const { signOut, user } = useAuth();
   const nav = findNav(pathname);
   const metadata = user?.user_metadata ?? {};
-  const metadataName = [metadata.full_name, metadata.name, metadata.user_name].find(
-    (value) => typeof value === "string" && value.trim(),
-  );
+  const metadataName = [
+    metadata.full_name,
+    metadata.name,
+    metadata.user_name,
+  ].find((value) => typeof value === "string" && value.trim());
   const displayName =
     typeof metadataName === "string"
       ? metadataName.trim()
@@ -119,6 +122,7 @@ export default function TopBar({
             </Button>
           </>
         )}
+        <BackendStatus />
         <ActivityIndicator />
         <NotificationsMenu />
         <ThemeToggle />

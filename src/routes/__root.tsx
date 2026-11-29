@@ -1,4 +1,5 @@
-import { useEffect } from "react";
+import { useEffect, useRef } from "react";
+import { App } from "@capacitor/app";
 import type { QueryClient } from "@tanstack/react-query";
 import { Capacitor } from "@capacitor/core";
 import {
@@ -9,6 +10,7 @@ import {
   createRootRouteWithContext,
   useNavigate,
   useLocation,
+  useRouter,
   type ErrorComponentProps,
 } from "@tanstack/react-router";
 import { toast } from "sonner";
@@ -20,6 +22,10 @@ import { Toaster } from "@/components/ui/sonner.tsx";
 import { TooltipProvider } from "@/components/ui/tooltip.tsx";
 import { useAuthErrorToast } from "@/hooks/use-auth-error-toast.ts";
 import { site } from "@/lib/site.ts";
+import {
+  dispatchAndroidBack,
+  NavigationBackStack,
+} from "@/lib/back-navigation.ts";
 import {
   addSharedTextListener,
   getInitialSharedText,
@@ -52,6 +58,48 @@ export const Route = createRootRouteWithContext<{
 function RootComponent() {
   useAuthErrorToast();
   const navigate = useNavigate();
+  const router = useRouter();
+  const currentHref = useLocation({ select: (location) => location.href });
+  const navigationBackStack = useRef(new NavigationBackStack());
+
+  useEffect(() => {
+    navigationBackStack.current.track(currentHref);
+  }, [currentHref]);
+
+  useEffect(() => {
+    if (Capacitor.getPlatform() !== "android") return;
+
+    let active = true;
+    let removeListener: (() => void) | undefined;
+    void App.addListener("backButton", () => {
+      if (dispatchAndroidBack()) return;
+
+      const previousHref = navigationBackStack.current.back();
+      if (previousHref) {
+        router.history.replace(previousHref);
+      } else {
+        void App.exitApp();
+      }
+    })
+      .then((listener) => {
+        if (!active) {
+          void listener.remove();
+          return;
+        }
+        removeListener = () => {
+          void listener.remove();
+        };
+      })
+      .catch((error: unknown) => {
+        console.error("Could not initialize Android Back handling.", error);
+        toast.error("MediaDock could not initialize Android Back navigation.");
+      });
+
+    return () => {
+      active = false;
+      removeListener?.();
+    };
+  }, [router]);
 
   useEffect(() => {
     if (Capacitor.getPlatform() !== "android") return;
@@ -60,8 +108,9 @@ function RootComponent() {
     let removeListener: (() => void) | undefined;
     const handleSharedText = (text: string) => {
       if (!active) return;
-      const url = extractSharedMediaUrl(text, (candidate) =>
-        getServices().media.validateUrl(candidate).valid,
+      const url = extractSharedMediaUrl(
+        text,
+        (candidate) => getServices().media.validateUrl(candidate).valid,
       );
       if (!url) {
         toast.info("The shared content does not include a valid web link.");

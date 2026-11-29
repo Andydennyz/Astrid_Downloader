@@ -1,7 +1,14 @@
 import { Capacitor } from "@capacitor/core";
 import {
+  checkDeviceMediaPermissions,
+  copyDeviceMedia as copyNativeDeviceMedia,
+  deleteDeviceMedia as deleteNativeDeviceMedia,
   listDeviceMedia as listNativeDeviceMedia,
+  moveDeviceMedia as moveNativeDeviceMedia,
+  renameDeviceMedia as renameNativeDeviceMedia,
+  requestLegacyStoragePermission,
   requestDeviceMediaPermissions,
+  shareDeviceMedia as shareNativeDeviceMedia,
 } from "./native-storage.ts";
 import { ServiceError } from "./errors.ts";
 
@@ -13,6 +20,7 @@ export type DeviceMediaItem = {
   title: string;
   creator: string;
   filename: string;
+  relativePath: string;
   uri: string;
   thumbnailUrl: string;
   mimeType: string;
@@ -38,6 +46,16 @@ export async function requestDeviceMediaAccess(): Promise<DeviceMediaAccess> {
   return requestDeviceMediaPermissions();
 }
 
+export async function checkDeviceMediaAccess(): Promise<DeviceMediaAccess> {
+  if (Capacitor.getPlatform() !== "android") {
+    throw new ServiceError(
+      "UNAVAILABLE",
+      "The device media library is currently available in the Android app.",
+    );
+  }
+  return checkDeviceMediaPermissions();
+}
+
 export async function listDeviceMedia(options: {
   kind: DeviceMediaKind;
   offset: number;
@@ -61,4 +79,75 @@ export async function listDeviceMedia(options: {
       uri: Capacitor.convertFileSrc(item.uri),
     })),
   };
+}
+
+function requireAndroid() {
+  if (Capacitor.getPlatform() !== "android") {
+    throw new ServiceError(
+      "UNAVAILABLE",
+      "Device media actions are currently available in the Android app.",
+    );
+  }
+}
+
+export async function shareDeviceMedia(mediaId: string) {
+  requireAndroid();
+  await shareNativeDeviceMedia(mediaId);
+}
+
+export async function shareMediaSource(source: {
+  playbackId?: string;
+  title: string;
+  url: string;
+  sourceUrl?: string;
+}) {
+  const nativeMediaId = source.playbackId?.match(/^(audio|video):\d+$/)
+    ? source.playbackId
+    : null;
+  if (Capacitor.getPlatform() === "android" && nativeMediaId) {
+    await shareDeviceMedia(nativeMediaId);
+    return;
+  }
+
+  const url = source.sourceUrl ?? source.url;
+  if (typeof navigator !== "undefined" && navigator.share) {
+    await navigator.share({ title: source.title, url });
+    return;
+  }
+  if (typeof navigator !== "undefined" && navigator.clipboard) {
+    await navigator.clipboard.writeText(url);
+    return;
+  }
+  throw new ServiceError(
+    "UNAVAILABLE",
+    "Sharing is unavailable for this media on this device.",
+  );
+}
+
+export async function deleteDeviceMedia(mediaId: string) {
+  requireAndroid();
+  await requestLegacyStoragePermission();
+  return deleteNativeDeviceMedia(mediaId);
+}
+
+export async function renameDeviceMedia(mediaId: string, filename: string) {
+  requireAndroid();
+  await requestLegacyStoragePermission();
+  return renameNativeDeviceMedia(mediaId, filename);
+}
+
+export async function moveDeviceMedia(mediaId: string, relativePath: string) {
+  requireAndroid();
+  await requestLegacyStoragePermission();
+  return moveNativeDeviceMedia(mediaId, relativePath);
+}
+
+export async function copyDeviceMedia(
+  mediaId: string,
+  filename: string,
+  relativePath: string,
+) {
+  requireAndroid();
+  await requestLegacyStoragePermission();
+  return copyNativeDeviceMedia(mediaId, filename, relativePath);
 }

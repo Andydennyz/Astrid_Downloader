@@ -1,0 +1,67 @@
+export const PROJECTOR_PROTOCOL_VERSION = 1;
+
+export type ProjectorEventType =
+  | "ROOM_CREATED"
+  | "ROOM_JOINED"
+  | "ROOM_LEFT"
+  | "PARTICIPANT_CONNECTED"
+  | "PARTICIPANT_DISCONNECTED"
+  | "PLAY"
+  | "PAUSE"
+  | "RESUME"
+  | "SEEK"
+  | "PLAYBACK_STATE"
+  | "SYNC_REQUEST"
+  | "SYNC_RESPONSE"
+  | "MEDIA_CHANGED"
+  | "MEDIA_MISMATCH"
+  | "HOST_DISCONNECTED"
+  | "ROOM_CLOSED"
+  | "HEARTBEAT"
+  | "ERROR";
+
+export type ProjectorEvent = {
+  type: ProjectorEventType;
+  protocolVersion: 1;
+  eventId: string;
+  timestamp: number;
+  sequence: number;
+  senderId: string;
+  roomId: string;
+  token?: string;
+  position?: number;
+  playing?: boolean;
+  playbackRate?: number;
+  serverTimestamp?: number;
+  mediaId?: string;
+  participantId?: string;
+  code?: string;
+  message?: string;
+  password?: string;
+};
+
+export function createProjectorEvent(
+  input: Omit<ProjectorEvent, "protocolVersion" | "eventId" | "timestamp" | "sequence">,
+  sequence: number,
+): ProjectorEvent {
+  return {
+    ...input,
+    protocolVersion: PROJECTOR_PROTOCOL_VERSION,
+    eventId: crypto.randomUUID(),
+    timestamp: Date.now(),
+    sequence,
+  };
+}
+
+export function isProjectorEvent(value: unknown): value is ProjectorEvent {
+  if (!value || typeof value !== "object") return false;
+  const event = value as Partial<ProjectorEvent>;
+  return (
+    typeof event.type === "string" &&
+    event.protocolVersion === PROJECTOR_PROTOCOL_VERSION &&
+    typeof event.eventId === "string" &&
+    typeof event.timestamp === "number" &&
+    typeof event.sequence === "number" &&
+    typeof event.roomId === "string"
+  );
+}

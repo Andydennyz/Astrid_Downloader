@@ -1,6 +1,7 @@
 import type { ComponentType } from "react";
 import {
   AudioLines,
+  ArrowLeftRight,
   CheckCircle2,
   Clapperboard,
   History,
@@ -10,6 +11,7 @@ import {
   ListVideo,
   PlusCircle,
   Play,
+  MonitorPlay,
   Settings,
 } from "lucide-react";
 import type { RoutePath } from "@/router.tsx";
@@ -50,6 +52,18 @@ export const NAV_SECTIONS: NavSection[] = [
         to: "/device-media",
         icon: HardDrive,
         description: "Browse and play audio and video on this phone",
+      },
+      {
+        label: "Watch Party",
+        to: "/projector",
+        icon: MonitorPlay,
+        description: "Watch local movies together over LAN",
+      },
+      {
+        label: "Transfer",
+        to: "/transfer",
+        icon: ArrowLeftRight,
+        description: "Send files directly to nearby devices",
       },
       {
         label: "Download Queue",

@@ -77,6 +77,7 @@ function NewDownloadPage() {
         onAnalyze={(next) => void analyze(next)}
         onClear={clear}
         analyzing={state.status === "analyzing"}
+        hasSharedUrl={Boolean(search.url)}
       />
 
       {state.status === "idle" && <IdleState />}

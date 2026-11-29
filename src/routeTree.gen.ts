@@ -18,8 +18,10 @@ import { Route as AppHistoryRouteImport } from './routes/_app/history'
 import { Route as AppNewRouteImport } from './routes/_app/new'
 import { Route as AppPlayerRouteImport } from './routes/_app/player'
 import { Route as AppPlaylistsRouteImport } from './routes/_app/playlists'
+import { Route as AppProjectorRouteImport } from './routes/_app/projector'
 import { Route as AppQueueRouteImport } from './routes/_app/queue'
 import { Route as AppSettingsRouteImport } from './routes/_app/settings'
+import { Route as AppTransferRouteImport } from './routes/_app/transfer'
 import { Route as AppVideoRouteImport } from './routes/_app/video'
 import { Route as AuthCallbackRouteImport } from './routes/auth/callback'
 import { Route as AuthSignInRouteImport } from './routes/auth/sign-in'
@@ -68,6 +70,11 @@ const AppPlaylistsRoute = AppPlaylistsRouteImport.update({
   path: '/playlists',
   getParentRoute: () => AppRoute,
 } as any)
+const AppProjectorRoute = AppProjectorRouteImport.update({
+  id: '/projector',
+  path: '/projector',
+  getParentRoute: () => AppRoute,
+} as any)
 const AppQueueRoute = AppQueueRouteImport.update({
   id: '/queue',
   path: '/queue',
@@ -76,6 +83,11 @@ const AppQueueRoute = AppQueueRouteImport.update({
 const AppSettingsRoute = AppSettingsRouteImport.update({
   id: '/settings',
   path: '/settings',
+  getParentRoute: () => AppRoute,
+} as any)
+const AppTransferRoute = AppTransferRouteImport.update({
+  id: '/transfer',
+  path: '/transfer',
   getParentRoute: () => AppRoute,
 } as any)
 const AppVideoRoute = AppVideoRouteImport.update({
@@ -103,8 +115,10 @@ export interface FileRoutesByFullPath {
   '/new': typeof AppNewRoute
   '/player': typeof AppPlayerRoute
   '/playlists': typeof AppPlaylistsRoute
+  '/projector': typeof AppProjectorRoute
   '/queue': typeof AppQueueRoute
   '/settings': typeof AppSettingsRoute
+  '/transfer': typeof AppTransferRoute
   '/video': typeof AppVideoRoute
   '/auth/callback': typeof AuthCallbackRoute
   '/auth/sign-in': typeof AuthSignInRoute
@@ -117,8 +131,10 @@ export interface FileRoutesByTo {
   '/new': typeof AppNewRoute
   '/player': typeof AppPlayerRoute
   '/playlists': typeof AppPlaylistsRoute
+  '/projector': typeof AppProjectorRoute
   '/queue': typeof AppQueueRoute
   '/settings': typeof AppSettingsRoute
+  '/transfer': typeof AppTransferRoute
   '/video': typeof AppVideoRoute
   '/auth/callback': typeof AuthCallbackRoute
   '/auth/sign-in': typeof AuthSignInRoute
@@ -134,8 +150,10 @@ export interface FileRoutesById {
   '/_app/new': typeof AppNewRoute
   '/_app/player': typeof AppPlayerRoute
   '/_app/playlists': typeof AppPlaylistsRoute
+  '/_app/projector': typeof AppProjectorRoute
   '/_app/queue': typeof AppQueueRoute
   '/_app/settings': typeof AppSettingsRoute
+  '/_app/transfer': typeof AppTransferRoute
   '/_app/video': typeof AppVideoRoute
   '/auth/callback': typeof AuthCallbackRoute
   '/auth/sign-in': typeof AuthSignInRoute
@@ -152,8 +170,10 @@ export interface FileRouteTypes {
     | '/new'
     | '/player'
     | '/playlists'
+    | '/projector'
     | '/queue'
     | '/settings'
+    | '/transfer'
     | '/video'
     | '/auth/callback'
     | '/auth/sign-in'
@@ -166,8 +186,10 @@ export interface FileRouteTypes {
     | '/new'
     | '/player'
     | '/playlists'
+    | '/projector'
     | '/queue'
     | '/settings'
+    | '/transfer'
     | '/video'
     | '/auth/callback'
     | '/auth/sign-in'
@@ -182,8 +204,10 @@ export interface FileRouteTypes {
     | '/_app/new'
     | '/_app/player'
     | '/_app/playlists'
+    | '/_app/projector'
     | '/_app/queue'
     | '/_app/settings'
+    | '/_app/transfer'
     | '/_app/video'
     | '/auth/callback'
     | '/auth/sign-in'
@@ -261,6 +285,13 @@ declare module '@tanstack/react-router' {
       preLoaderRoute: typeof AppPlaylistsRouteImport
       parentRoute: typeof AppRoute
     }
+    '/_app/projector': {
+      id: '/_app/projector'
+      path: '/projector'
+      fullPath: '/projector'
+      preLoaderRoute: typeof AppProjectorRouteImport
+      parentRoute: typeof AppRoute
+    }
     '/_app/queue': {
       id: '/_app/queue'
       path: '/queue'
@@ -273,6 +304,13 @@ declare module '@tanstack/react-router' {
       path: '/settings'
       fullPath: '/settings'
       preLoaderRoute: typeof AppSettingsRouteImport
+      parentRoute: typeof AppRoute
+    }
+    '/_app/transfer': {
+      id: '/_app/transfer'
+      path: '/transfer'
+      fullPath: '/transfer'
+      preLoaderRoute: typeof AppTransferRouteImport
       parentRoute: typeof AppRoute
     }
     '/_app/video': {
@@ -307,8 +345,10 @@ interface AppRouteChildren {
   AppNewRoute: typeof AppNewRoute
   AppPlayerRoute: typeof AppPlayerRoute
   AppPlaylistsRoute: typeof AppPlaylistsRoute
+  AppProjectorRoute: typeof AppProjectorRoute
   AppQueueRoute: typeof AppQueueRoute
   AppSettingsRoute: typeof AppSettingsRoute
+  AppTransferRoute: typeof AppTransferRoute
   AppVideoRoute: typeof AppVideoRoute
   AppIndexRoute: typeof AppIndexRoute
 }
@@ -321,8 +361,10 @@ const AppRouteChildren: AppRouteChildren = {
   AppNewRoute: AppNewRoute,
   AppPlayerRoute: AppPlayerRoute,
   AppPlaylistsRoute: AppPlaylistsRoute,
+  AppProjectorRoute: AppProjectorRoute,
   AppQueueRoute: AppQueueRoute,
   AppSettingsRoute: AppSettingsRoute,
+  AppTransferRoute: AppTransferRoute,
   AppVideoRoute: AppVideoRoute,
   AppIndexRoute: AppIndexRoute,
 }

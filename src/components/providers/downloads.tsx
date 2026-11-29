@@ -10,8 +10,15 @@ import {
 } from "@/hooks/use-downloads.ts";
 import { errorMessage } from "@/services/errors.ts";
 import { getServices, type DownloadJob } from "@/services/index.ts";
+import {
+  BACKEND_UNAVAILABLE_MESSAGE,
+  isBackendUnavailableError,
+  onlineServiceErrorMessage,
+} from "@/services/backend-availability.ts";
+import { useNetworkStatus } from "@/components/providers/network-status-context.ts";
 import { historyEntryFromJob } from "@/services/history-storage.ts";
 import { getGuestToken } from "@/lib/guest.ts";
+import { requestDownloadNotificationPermission } from "@/services/native-storage.ts";
 import {
   BROWSER_DOWNLOADS_MODE,
   NATIVE_DOCUMENTS_MODE,
@@ -21,6 +28,14 @@ import {
 type StatusStream = {
   start: () => void;
   stop: () => void;
+};
+
+const RECENT_COMPLETION_WINDOW_MS = 2 * 60 * 1000;
+const DEVICE_SAVE_RETRY_DELAYS_MS = [30_000, 60_000] as const;
+
+type FailedDeviceSave = {
+  attempt: number;
+  retryAt: number;
 };
 
 function createPollingStatusStream(
@@ -112,6 +127,7 @@ export default function DownloadsProvider({
   children: React.ReactNode;
 }) {
   const queryClient = useQueryClient();
+  const { reportBackendReachable } = useNetworkStatus();
   const [jobs, setJobs] = useState<DownloadJob[]>([]);
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState<string | null>(null);
@@ -120,6 +136,7 @@ export default function DownloadsProvider({
   const hasActiveJobs = useRef(false);
   const savingJobs = useRef(new Set<string>());
   const attemptedJobs = useRef(new Set<string>());
+  const failedDeviceSaves = useRef(new Map<string, FailedDeviceSave>());
   const savingLegacyItems = useRef(false);
   const attemptedLegacyItems = useRef(new Set<string>());
 
@@ -147,7 +164,8 @@ export default function DownloadsProvider({
       filePath: string,
       destination?: string,
     ) => {
-      if (savingJobs.current.has(jobId) || attemptedJobs.current.has(jobId)) return;
+      if (savingJobs.current.has(jobId) || attemptedJobs.current.has(jobId))
+        return;
       savingJobs.current.add(jobId);
       attemptedJobs.current.add(jobId);
       try {
@@ -157,9 +175,12 @@ export default function DownloadsProvider({
           filePath,
           destination,
         );
+        failedDeviceSaves.current.delete(jobId);
         void queryClient.invalidateQueries({ queryKey: ["astrid", "history"] });
         void queryClient.invalidateQueries({ queryKey: ["astrid", "library"] });
-        void queryClient.invalidateQueries({ queryKey: ["astrid", "overview"] });
+        void queryClient.invalidateQueries({
+          queryKey: ["astrid", "overview"],
+        });
         const downloadMode = await getServices().fileSystem.getFolderName();
         if (downloadMode === BROWSER_DOWNLOADS_MODE) {
           toast.success("Sent to browser downloads", { description: filename });
@@ -174,7 +195,24 @@ export default function DownloadsProvider({
           toast.success("Saved to your device", { description: filename });
         }
       } catch (error) {
-        toast.error(errorMessage(error, "Could not save the completed media to your device."));
+        const attempt =
+          (failedDeviceSaves.current.get(jobId)?.attempt ?? 0) + 1;
+        const retryDelay = DEVICE_SAVE_RETRY_DELAYS_MS[attempt - 1];
+        if (retryDelay !== undefined) {
+          attemptedJobs.current.delete(jobId);
+          failedDeviceSaves.current.set(jobId, {
+            attempt,
+            retryAt: Date.now() + retryDelay,
+          });
+        } else {
+          failedDeviceSaves.current.delete(jobId);
+        }
+        toast.error(
+          errorMessage(
+            error,
+            "Could not save the completed media to your device.",
+          ),
+        );
       } finally {
         savingJobs.current.delete(jobId);
       }
@@ -184,7 +222,8 @@ export default function DownloadsProvider({
 
   const migrateLegacyLibraryItems = useCallback(async () => {
     const services = getServices();
-    if (!services.fileSystem || !services.library || savingLegacyItems.current) return;
+    if (!services.fileSystem || !services.library || savingLegacyItems.current)
+      return;
 
     savingLegacyItems.current = true;
     try {
@@ -193,7 +232,8 @@ export default function DownloadsProvider({
         !folderName ||
         folderName === BROWSER_DOWNLOADS_MODE ||
         folderName === NATIVE_DOCUMENTS_MODE
-      ) return;
+      )
+        return;
       const items = await services.library.list();
       for (const item of items) {
         if (!item.filePath || !item.id.startsWith("lib_")) continue;
@@ -206,7 +246,12 @@ export default function DownloadsProvider({
             item.filePath,
           );
         } catch (error) {
-          toast.error(errorMessage(error, `Could not move ${item.filename} to your device.`));
+          toast.error(
+            errorMessage(
+              error,
+              `Could not move ${item.filename} to your device.`,
+            ),
+          );
         }
       }
     } finally {
@@ -221,12 +266,28 @@ export default function DownloadsProvider({
       const nextStatus = new Map<string, DownloadJob["status"]>();
 
       for (const job of nextJobs) {
+        const previous = lastStatus.current.get(job.id);
+        const newlyCompleted =
+          previous !== undefined && ACTIVE_STATUSES.has(previous);
+        const recentlyCompleted =
+          previous === undefined &&
+          job.completedAt !== undefined &&
+          Date.now() - new Date(job.completedAt).getTime() >= 0 &&
+          Date.now() - new Date(job.completedAt).getTime() <=
+            RECENT_COMPLETION_WINDOW_MS;
+        const failedSave = failedDeviceSaves.current.get(job.id);
+        const saveRetryIsDue =
+          failedSave !== undefined && Date.now() >= failedSave.retryAt;
         if (job.status === "completed" && job.filePath) {
           const filename = job.filePath.replace(/\\/g, "/").split("/").pop();
-          if (filename) {
+          if (
+            filename &&
+            (newlyCompleted || recentlyCompleted || saveRetryIsDue)
+          ) {
             const requestedDestination = job.request.destination;
             const deviceDestination =
-              requestedDestination === "." || requestedDestination.startsWith("./")
+              requestedDestination === "." ||
+              requestedDestination.startsWith("./")
                 ? requestedDestination
                 : undefined;
             void saveCompletedFile(
@@ -237,7 +298,6 @@ export default function DownloadsProvider({
             );
           }
         }
-        const previous = lastStatus.current.get(job.id);
         nextStatus.set(job.id, job.status);
 
         if (previous !== job.status) {
@@ -247,7 +307,10 @@ export default function DownloadsProvider({
               await getServices().history.remember(historyEntry);
             } catch (error) {
               toast.error(
-                errorMessage(error, "Could not save download details on this device."),
+                errorMessage(
+                  error,
+                  "Could not save download details on this device.",
+                ),
               );
             }
           }
@@ -306,6 +369,7 @@ export default function DownloadsProvider({
 
     const onFolderChanged = () => {
       attemptedJobs.current.clear();
+      failedDeviceSaves.current.clear();
       attemptedLegacyItems.current.clear();
       void syncJobs();
     };
@@ -316,7 +380,10 @@ export default function DownloadsProvider({
     window.addEventListener("astrid:device-folder-changed", onFolderChanged);
     statusStream.start();
     return () => {
-      window.removeEventListener("astrid:device-folder-changed", onFolderChanged);
+      window.removeEventListener(
+        "astrid:device-folder-changed",
+        onFolderChanged,
+      );
       statusStream.stop();
     };
   }, [syncJobs]);
@@ -365,19 +432,58 @@ export default function DownloadsProvider({
       aggregateProgress: total ? done / total : 0,
       aggregateSpeedBps: active.reduce((s, j) => s + (j.speedBps ?? 0), 0),
       start: async (request) => {
+        if (typeof navigator !== "undefined" && !navigator.onLine) {
+          toast.info("No internet connection", {
+            description: "Connect to the internet before starting a download.",
+          });
+          return null;
+        }
         try {
-          let folderName = await getServices().fileSystem.getFolderName();
+          const services = getServices();
+          const reachable = await services.connectivity.checkBackend();
+          reportBackendReachable(reachable);
+          if (!reachable) {
+            toast.error("Server unavailable", {
+              description: BACKEND_UNAVAILABLE_MESSAGE,
+            });
+            return null;
+          }
+
+          let folderName = await services.fileSystem.getFolderName();
           if (!folderName) {
-            folderName = await getServices().fileSystem.chooseFolder();
+            folderName = await services.fileSystem.chooseFolder();
           }
           if (!folderName) {
             toast.info("Download not queued", {
-              description: "Choose a download folder in Settings before starting.",
+              description:
+                "Choose a download folder in Settings before starting.",
             });
             return null;
           }
           if (folderName === NATIVE_DOCUMENTS_MODE) {
             await requestNativeDownloadAccess();
+          }
+          if (
+            Capacitor.getPlatform() === "android" &&
+            folderName === NATIVE_DOCUMENTS_MODE
+          ) {
+            try {
+              const { granted } = await requestDownloadNotificationPermission();
+              if (!granted) {
+                toast.info("System notifications are disabled", {
+                  description:
+                    "The download will still be saved to your device.",
+                });
+              }
+            } catch (permissionError) {
+              console.error(
+                "Could not request Android download notifications.",
+                permissionError,
+              );
+              toast.info("Download notifications are unavailable", {
+                description: "The download will still be saved to your device.",
+              });
+            }
           }
           const job = await downloads.start(request);
           notify({
@@ -388,7 +494,16 @@ export default function DownloadsProvider({
           await syncJobs();
           return job;
         } catch (error) {
-          toast.error(errorMessage(error, "Could not start the download."));
+          if (
+            typeof navigator !== "undefined" &&
+            navigator.onLine &&
+            isBackendUnavailableError(error)
+          ) {
+            reportBackendReachable(false);
+          }
+          toast.error(
+            onlineServiceErrorMessage(error, "Could not start the download."),
+          );
           return null;
         }
       },
@@ -410,7 +525,16 @@ export default function DownloadsProvider({
         setNotifications((prev) => prev.filter((n) => n.id !== id)),
       clearNotifications: () => setNotifications([]),
     };
-  }, [error, jobs, loading, notifications, notify, run, syncJobs]);
+  }, [
+    error,
+    jobs,
+    loading,
+    notifications,
+    notify,
+    reportBackendReachable,
+    run,
+    syncJobs,
+  ]);
 
   return <DownloadsContext value={value}>{children}</DownloadsContext>;
 }

@@ -14,6 +14,13 @@ type MediaDockStoragePlugin = {
     videoGranted: boolean;
     videoSelectedOnly: boolean;
   }>;
+  checkDeviceMediaPermissions(): Promise<{
+    granted: boolean;
+    audioGranted: boolean;
+    videoGranted: boolean;
+    videoSelectedOnly: boolean;
+  }>;
+  requestDownloadNotificationPermission(): Promise<{ granted: boolean }>;
   listDeviceMedia(options: {
     kind: "all" | "audio" | "video";
     offset: number;
@@ -25,6 +32,7 @@ type MediaDockStoragePlugin = {
       title: string;
       creator: string;
       filename: string;
+      relativePath: string;
       uri: string;
       thumbnailUrl: string;
       mimeType: string;
@@ -35,20 +43,36 @@ type MediaDockStoragePlugin = {
     nextOffset: number;
     hasMore: boolean;
   }>;
+  shareDeviceMedia(options: { mediaId: string }): Promise<void>;
+  deleteDeviceMedia(options: {
+    mediaId: string;
+  }): Promise<{ deleted: boolean }>;
+  renameDeviceMedia(options: {
+    mediaId: string;
+    filename: string;
+  }): Promise<{ updated: boolean }>;
+  moveDeviceMedia(options: {
+    mediaId: string;
+    relativePath: string;
+  }): Promise<{ updated: boolean }>;
+  copyDeviceMedia(options: {
+    mediaId: string;
+    filename: string;
+    relativePath: string;
+  }): Promise<{ copied: boolean }>;
   downloadToDownloads(options: {
     url: string;
     filename: string;
     relativeDirectory: string;
   }): Promise<{ path: string }>;
-  getDownloadUri(options: {
-    relativePath: string;
-  }): Promise<{ uri: string }>;
+  getDownloadUri(options: { relativePath: string }): Promise<{ uri: string }>;
   deleteFromDownloads(options: {
     relativePath: string;
   }): Promise<{ deleted: boolean }>;
 };
 
-const MediaDockStorage = registerPlugin<MediaDockStoragePlugin>("MediaDockStorage");
+const MediaDockStorage =
+  registerPlugin<MediaDockStoragePlugin>("MediaDockStorage");
 
 export async function readNativeClipboardText() {
   return (await MediaDockStorage.readClipboardText()).text;
@@ -72,10 +96,46 @@ export function requestDeviceMediaPermissions() {
   return MediaDockStorage.requestDeviceMediaPermissions();
 }
 
+export function checkDeviceMediaPermissions() {
+  return MediaDockStorage.checkDeviceMediaPermissions();
+}
+
+export function requestDownloadNotificationPermission() {
+  return MediaDockStorage.requestDownloadNotificationPermission();
+}
+
 export function listDeviceMedia(
   options: Parameters<MediaDockStoragePlugin["listDeviceMedia"]>[0],
 ) {
   return MediaDockStorage.listDeviceMedia(options);
+}
+
+export function shareDeviceMedia(mediaId: string) {
+  return MediaDockStorage.shareDeviceMedia({ mediaId });
+}
+
+export function deleteDeviceMedia(mediaId: string) {
+  return MediaDockStorage.deleteDeviceMedia({ mediaId });
+}
+
+export function renameDeviceMedia(mediaId: string, filename: string) {
+  return MediaDockStorage.renameDeviceMedia({ mediaId, filename });
+}
+
+export function moveDeviceMedia(mediaId: string, relativePath: string) {
+  return MediaDockStorage.moveDeviceMedia({ mediaId, relativePath });
+}
+
+export function copyDeviceMedia(
+  mediaId: string,
+  filename: string,
+  relativePath: string,
+) {
+  return MediaDockStorage.copyDeviceMedia({
+    mediaId,
+    filename,
+    relativePath,
+  });
 }
 
 export function downloadToDownloads(

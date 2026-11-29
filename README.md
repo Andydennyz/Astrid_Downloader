@@ -107,11 +107,18 @@ use its normal `/auth/callback` URL. Download history and completed-library
 metadata are cached on Android for guest and signed-in users; signed-in metadata
 is also stored by the backend in the configured database. Android overview
 counts and library pages combine the account records with this device cache.
-On the Android **New Download** page, a copied media URL can be pasted from the
-clipboard. Sharing a text link from another app also opens MediaDock with the
-link ready for analysis. Downloads are limited to public, accessible sources
-supported by yt-dlp; platform logins, private media, DRM, and anti-bot blocks
-can prevent analysis or downloading.
+While MediaDock is open, its navigation, settings, device media, and locally
+saved download history/library remain available without a connection. An
+offline notice explains that link analysis and downloads require internet
+access. The header status dot separately shows whether the backend is reachable;
+backend outages do not replace locally cached history or completed-media data.
+On the Android **New Download** page, clipboard contents are never read
+automatically. Use **Paste** to choose the clipboard link explicitly, or share a
+text link from another app to open MediaDock with that shared link ready for
+analysis. This prevents an older copied URL from overriding a newly shared
+link. Downloads are limited to public, accessible sources supported by yt-dlp;
+platform logins, private media, DRM, and anti-bot blocks can prevent analysis
+or downloading.
 **Clear history** removes history metadata from both places but leaves
 downloaded media files intact. Clearing Android app storage also removes its
 local metadata. Android downloads are saved to the shared
@@ -120,7 +127,15 @@ and newer use scoped storage, so no broad storage permission prompt is needed;
 older Android versions request storage access when saving. Opening **Device
 Media** separately requests Android's audio/video read permissions to list
 phone media; it does not request all-files access. Browser downloads and folder
-selection on the web are unchanged.
+selection on the web are unchanged. The Android app checks existing media
+permissions when Device Media opens, so previously approved access is reused.
+Device Media separates video and audio, groups items by their on-device
+folders, supports grid/list card layouts, and opens an item when its card is
+selected. Embedded audio artwork and high-resolution video thumbnails are shown
+when Android can provide them.
+MP4 downloads prefer H.264/AAC sources for broader phone playback support.
+Android asks once for notification permission when the first device download is
+queued; when enabled, a status-bar notification appears after the file is saved.
 
 Build and sync the Android web assets from the repository root:
 
@@ -139,13 +154,62 @@ Set-Location android
 The debug APK is written to
 `android\app\build\outputs\apk\debug\app-debug.apk`.
 
+To build a release APK with the latest frontend and synced native assets, run
+this from the repository root:
+
+```powershell
+npm run build:android:release
+```
+
+Use JDK 21 (JDK 17 through 24 are supported by the current Gradle wrapper). For
+a signed release, set `MEDIADOCK_KEYSTORE_PATH`, `MEDIADOCK_STORE_PASSWORD`,
+and `MEDIADOCK_KEY_PASSWORD` in the build environment. Without these values,
+Gradle produces an unsigned APK that cannot be installed as a normal release
+update. The APK is written under
+`android\app\build\outputs\apk\release\`.
+
+## MediaDock Transfer
+
+MediaDock Transfer is currently available in the Android app and sends files
+directly between nearby MediaDock devices; it does not use a cloud relay. Put
+both devices on the same Wi-Fi network or hotspot, open **Transfer** on each,
+and turn on receiving on the destination device. Choose its receive folder and
+share the displayed six-digit pairing code with the sender. The sender selects
+files using Android's document picker, chooses the receiving device, enters its
+code, and starts the request. The receiver reviews the file list and must
+approve it before data is written.
+
+Allow Android notifications when prompted so the receiver gets an alert for
+incoming requests while MediaDock is in the background. Requests still appear
+in the Transfer page if notifications are disabled. Receiving works on a local
+Wi-Fi or hotspot connection without requiring internet access.
+
+The connection uses TLS with an elliptic-curve device certificate pinned by its
+fingerprint. Files are streamed in chunks and checked with SHA-256 before they
+are finalized in the chosen folder; existing files are not overwritten. Android
+keeps receiving and active transfers in a foreground service while the app is
+backgrounded. Transfer history is stored locally on each device.
+
+Pairing codes expire after ten minutes and can be regenerated while receiving
+is on. Stopping receiving prevents new connections; an active transfer can be
+cancelled from the history list, which closes its connection and removes any
+incomplete temporary file. Interrupted transfers are recorded as failed;
+automatic pause/resume is not supported, so select the files and start a new
+transfer to retry. Local network discovery can be blocked by Wi-Fi client
+isolation or network firewall rules.
+
 ## Direct media player
 
 The Direct Player page opens direct HTTP(S) video/audio URLs, HLS/M3U8 streams,
 and local media selected through the device file picker. HLS playback uses
 hls.js when native browser playback is unavailable; the stream host must allow
-cross-origin requests. Webpage links, DRM-protected media, and RTSP are not
-supported by this player.
+cross-origin requests. A pasted HTTP URL must return playable media bytes, not
+a webpage or download landing page. Common MP4/WebM files are the best choice;
+container and codec support varies by device, and MKV is not guaranteed. M3U
+files may be playlists rather than media streams. Use the file picker or Device
+Media for files stored on the phone; filesystem paths such as `/storage/...`
+cannot be opened as web URLs. Webpage links, DRM-protected media, and RTSP are
+not supported by this player.
 
 After analyzing a link on **New Download**, use **Watch without downloading** or
 **Listen without downloading** to stream a supported platform source in the app.
@@ -190,9 +254,9 @@ If you are developing a production application, we recommend updating the config
 
 ```js
 export default defineConfig([
-  globalIgnores(['dist']),
+  globalIgnores(["dist"]),
   {
-    files: ['**/*.{ts,tsx}'],
+    files: ["**/*.{ts,tsx}"],
     extends: [
       // Other configs...
 
@@ -207,42 +271,40 @@ export default defineConfig([
     ],
     languageOptions: {
       parserOptions: {
-        project: ['./tsconfig.node.json', './tsconfig.app.json'],
+        project: ["./tsconfig.node.json", "./tsconfig.app.json"],
         tsconfigRootDir: import.meta.dirname,
       },
       // other options...
     },
   },
-])
-
+]);
 ```
 
 You can also install [eslint-plugin-react-x](https://npmx.dev/package/eslint-plugin-react-x) and [eslint-plugin-react-dom](https://npmx.dev/package/eslint-plugin-react-dom) for React-specific lint rules:
 
 ```js
 // eslint.config.js
-import reactX from 'eslint-plugin-react-x'
-import reactDom from 'eslint-plugin-react-dom'
+import reactX from "eslint-plugin-react-x";
+import reactDom from "eslint-plugin-react-dom";
 
 export default defineConfig([
-  globalIgnores(['dist']),
+  globalIgnores(["dist"]),
   {
-    files: ['**/*.{ts,tsx}'],
+    files: ["**/*.{ts,tsx}"],
     extends: [
       // Other configs...
       // Enable lint rules for React
-      reactX.configs['recommended-typescript'],
+      reactX.configs["recommended-typescript"],
       // Enable lint rules for React DOM
       reactDom.configs.recommended,
     ],
     languageOptions: {
       parserOptions: {
-        project: ['./tsconfig.node.json', './tsconfig.app.json'],
+        project: ["./tsconfig.node.json", "./tsconfig.app.json"],
         tsconfigRootDir: import.meta.dirname,
       },
       // other options...
     },
   },
-])
-
+]);
 ```

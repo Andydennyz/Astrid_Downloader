@@ -64,7 +64,14 @@ export default function DownloadComposer({
               title: info.title,
             }
           : await getServices().media.getPlaybackSource(info.id, previewKind);
-      setPlaybackSource(source);
+      setPlaybackSource({
+        ...source,
+        playbackId: info.id,
+        sourceUrl: info.sourceUrl,
+        creator: info.creator,
+        thumbnailUrl: info.thumbnailUrl,
+        mediaInfo: info,
+      });
     } catch (error) {
       toast.error(errorMessage(error, "Could not start the media preview."));
     } finally {

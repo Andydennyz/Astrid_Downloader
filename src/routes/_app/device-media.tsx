@@ -1,27 +1,64 @@
 import {
   useCallback,
+  useEffect,
   useMemo,
+  useRef,
   useState,
   useSyncExternalStore,
 } from "react";
 import { createFileRoute } from "@tanstack/react-router";
 import { Capacitor } from "@capacitor/core";
-import { AudioLines, Clapperboard, HardDrive, Play, RefreshCw, Search } from "lucide-react";
+import {
+  AudioLines,
+  ChevronLeft,
+  Clapperboard,
+  FolderOpen,
+  FolderInput,
+  HardDrive,
+  MoreVertical,
+  Pencil,
+  Play,
+  Copy,
+  Share2,
+  Trash2,
+  RefreshCw,
+  Search,
+} from "lucide-react";
+import { toast } from "sonner";
 import { PageContainer, Panel } from "@/components/layout.tsx";
 import MediaPlayerDialog from "@/components/media-player-dialog.tsx";
 import MediaThumb from "@/components/media-thumb.tsx";
 import DataLoadError from "@/components/data-load-error.tsx";
 import { Button } from "@/components/ui/button.tsx";
-import { Skeleton } from "@/components/ui/skeleton.tsx";
-import { formatBytes, formatDuration } from "@/lib/format.ts";
 import {
+  Dialog,
+  DialogContent,
+  DialogDescription,
+  DialogFooter,
+  DialogHeader,
+  DialogTitle,
+} from "@/components/ui/dialog.tsx";
+import { Skeleton } from "@/components/ui/skeleton.tsx";
+import ViewModeToggle, {
+  type ViewMode,
+} from "@/components/view-mode-toggle.tsx";
+import { formatBytes, formatDuration } from "@/lib/format.ts";
+import { groupDeviceMediaByPath } from "@/lib/device-media-view.ts";
+import {
+  copyDeviceMedia,
+  deleteDeviceMedia,
+  checkDeviceMediaAccess,
   listDeviceMedia,
+  moveDeviceMedia,
+  renameDeviceMedia,
   requestDeviceMediaAccess,
+  shareDeviceMedia,
   type DeviceMediaAccess,
   type DeviceMediaItem,
   type DeviceMediaKind,
 } from "@/services/device-media.ts";
-import type { MediaPlaybackSource } from "@/services/types.ts";
+import type { MediaPlaybackSource, MediaQueueItem } from "@/services/types.ts";
+import { errorMessage } from "@/services/errors.ts";
 
 export const Route = createFileRoute("/_app/device-media")({
   head: () => ({ meta: [{ title: "Device Media · MediaDock" }] }),
@@ -38,24 +75,38 @@ function isAndroidPlatform() {
   return Capacitor.getPlatform() === "android";
 }
 
-function DeviceMediaPage() {
+export function DeviceMediaPage() {
   const isAndroid = useSyncExternalStore(
     subscribeToPlatform,
     isAndroidPlatform,
     () => false,
   );
-  const [kind, setKind] = useState<DeviceMediaKind>("all");
+  const [kind, setKind] = useState<DeviceMediaKind>("video");
+  const [viewMode, setViewMode] = useState<ViewMode>("grid");
+  const [selectedFolder, setSelectedFolder] = useState<string | null>(null);
   const [access, setAccess] = useState<DeviceMediaAccess | null>(null);
   const [items, setItems] = useState<DeviceMediaItem[]>([]);
   const [query, setQuery] = useState("");
   const [offset, setOffset] = useState(0);
   const [hasMore, setHasMore] = useState(false);
-  const [loading, setLoading] = useState(false);
+  const [loading, setLoading] = useState(true);
   const [error, setError] = useState<unknown>(null);
-  const [playbackSource, setPlaybackSource] = useState<MediaPlaybackSource | null>(null);
+  const [playbackSource, setPlaybackSource] =
+    useState<MediaPlaybackSource | null>(null);
+  const [actionItem, setActionItem] = useState<DeviceMediaItem | null>(null);
+  const [actionMode, setActionMode] = useState<
+    "menu" | "rename" | "move" | "copy" | "delete"
+  >("menu");
+  const [actionFilename, setActionFilename] = useState("");
+  const [destinationPath, setDestinationPath] = useState("");
+  const [actionBusy, setActionBusy] = useState(false);
+  const loadMoreRef = useRef<HTMLDivElement>(null);
+  const loadingPage = useRef(false);
 
   const loadPage = useCallback(
     async (nextKind: DeviceMediaKind, nextOffset: number, append: boolean) => {
+      if (loadingPage.current) return;
+      loadingPage.current = true;
       setLoading(true);
       setError(null);
       try {
@@ -64,17 +115,49 @@ function DeviceMediaPage() {
           offset: nextOffset,
           limit: PAGE_SIZE,
         });
-        setItems((current) => append ? [...current, ...page.items] : page.items);
+        setItems((current) =>
+          append ? [...current, ...page.items] : page.items,
+        );
         setOffset(page.nextOffset);
         setHasMore(page.hasMore);
       } catch (caughtError) {
         setError(caughtError);
       } finally {
+        loadingPage.current = false;
         setLoading(false);
       }
     },
     [],
   );
+
+  useEffect(() => {
+    const sentinel = loadMoreRef.current;
+    if (!sentinel || !hasMore || loading) return;
+    const loadMore = () => {
+      if (sentinel.getBoundingClientRect().top <= window.innerHeight + 240) {
+        void loadPage(kind, offset, true);
+      }
+    };
+    if (typeof IntersectionObserver !== "undefined") {
+      const observer = new IntersectionObserver(
+        (entries) => {
+          if (entries.some((entry) => entry.isIntersecting)) {
+            void loadPage(kind, offset, true);
+          }
+        },
+        { rootMargin: "240px" },
+      );
+      observer.observe(sentinel);
+      return () => observer.disconnect();
+    }
+    window.addEventListener("scroll", loadMore);
+    window.addEventListener("resize", loadMore);
+    loadMore();
+    return () => {
+      window.removeEventListener("scroll", loadMore);
+      window.removeEventListener("resize", loadMore);
+    };
+  }, [hasMore, kind, loadPage, loading, offset]);
 
   const requestAccessAndLoad = useCallback(
     async (nextKind: DeviceMediaKind) => {
@@ -83,8 +166,19 @@ function DeviceMediaPage() {
       try {
         const permission = await requestDeviceMediaAccess();
         setAccess(permission);
-        if (permission.granted) {
-          await loadPage(nextKind, 0, false);
+        const selectedKind =
+          nextKind === "video" && permission.videoGranted
+            ? "video"
+            : nextKind === "audio" && permission.audioGranted
+              ? "audio"
+              : permission.videoGranted
+                ? "video"
+                : permission.audioGranted
+                  ? "audio"
+                  : null;
+        if (permission.granted && selectedKind) {
+          setKind(selectedKind);
+          await loadPage(selectedKind, 0, false);
         } else {
           setItems([]);
         }
@@ -97,17 +191,180 @@ function DeviceMediaPage() {
     [loadPage],
   );
 
+  useEffect(() => {
+    if (!isAndroid) return;
+
+    let active = true;
+    void checkDeviceMediaAccess()
+      .then((permission) => {
+        if (!active) return;
+        setAccess(permission);
+        const initialKind = permission.videoGranted
+          ? "video"
+          : permission.audioGranted
+            ? "audio"
+            : null;
+        if (initialKind) {
+          setKind(initialKind);
+          return loadPage(initialKind, 0, false);
+        }
+      })
+      .catch((caughtError: unknown) => {
+        if (active) setError(caughtError);
+      })
+      .finally(() => {
+        if (active) setLoading(false);
+      });
+
+    return () => {
+      active = false;
+    };
+  }, [isAndroid, loadPage]);
+
   const visible = useMemo(() => {
     const search = query.trim().toLowerCase();
     return items.filter((item) =>
-      `${item.title} ${item.creator} ${item.filename}`
+      `${item.title} ${item.creator} ${item.filename} ${item.relativePath}`
         .toLowerCase()
         .includes(search),
     );
   }, [items, query]);
+  const groupedItems = useMemo(
+    () => groupDeviceMediaByPath(visible),
+    [visible],
+  );
+  const selectedGroup = groupedItems.find(
+    (group) => group.path === selectedFolder,
+  );
+  const audioQueue = useMemo(
+    () => visible.filter((item) => item.kind === "audio").map(toQueueItem),
+    [visible],
+  );
+  const videoQueue = useMemo(
+    () => visible.filter((item) => item.kind === "video").map(toQueueItem),
+    [visible],
+  );
 
-  const changeKind = (nextKind: DeviceMediaKind) => {
+  const openMedia = useCallback((item: DeviceMediaItem) => {
+    setPlaybackSource({
+      url: item.uri,
+      title: item.title,
+      element: item.kind,
+      isHls: false,
+      playbackId: item.id,
+      creator: item.creator,
+      thumbnailUrl: item.thumbnailUrl,
+      localFileDetails: {
+        filename: item.filename,
+        mimeType: item.mimeType,
+        durationSec: item.durationSec,
+        sizeBytes: item.sizeBytes,
+      },
+    });
+  }, []);
+
+  const openActions = useCallback((item: DeviceMediaItem) => {
+    setActionItem(item);
+    setActionMode("menu");
+    setActionFilename(item.filename);
+    setDestinationPath(
+      item.relativePath || (item.kind === "video" ? "Movies/" : "Music/"),
+    );
+  }, []);
+
+  const closeActions = useCallback(
+    (open: boolean) => {
+      if (!open && !actionBusy) setActionItem(null);
+    },
+    [actionBusy],
+  );
+
+  const runDeviceMediaAction = async () => {
+    if (!actionItem || actionBusy) return;
+    setActionBusy(true);
+    try {
+      if (actionMode === "delete") {
+        const result = await deleteDeviceMedia(actionItem.id);
+        if (!result.deleted)
+          throw new Error("Android could not delete this file.");
+        toast.success("Media deleted");
+      } else if (actionMode === "rename") {
+        const name = actionFilename.trim();
+        if (!name || name.includes("/") || name.includes("\\")) {
+          throw new Error("Enter a valid file name.");
+        }
+        await renameDeviceMedia(actionItem.id, name);
+        toast.success("Media renamed");
+      } else if (actionMode === "move") {
+        if (!destinationPath) throw new Error("Choose a destination folder.");
+        await moveDeviceMedia(actionItem.id, destinationPath);
+        toast.success("Media moved");
+      } else if (actionMode === "copy") {
+        if (!destinationPath) throw new Error("Choose a destination folder.");
+        await copyDeviceMedia(
+          actionItem.id,
+          actionFilename.trim() || `Copy of ${actionItem.filename}`,
+          destinationPath,
+        );
+        toast.success("Media copied");
+      }
+      setActionItem(null);
+      await loadPage(kind, 0, false);
+    } catch (caughtError) {
+      toast.error(
+        errorMessage(caughtError, "Could not update this media file."),
+      );
+    } finally {
+      setActionBusy(false);
+    }
+  };
+
+  const shareDeviceItem = async (item: DeviceMediaItem) => {
+    setActionItem(null);
+    try {
+      await shareDeviceMedia(item.id);
+    } catch (caughtError) {
+      toast.error(errorMessage(caughtError, "Could not share this media."));
+    }
+  };
+
+  const copyMediaPath = async (item: DeviceMediaItem) => {
+    try {
+      await navigator.clipboard.writeText(
+        `${item.relativePath}${item.filename}`,
+      );
+      toast.success("Media path copied");
+    } catch (caughtError) {
+      toast.error(errorMessage(caughtError, "Could not copy the media path."));
+    }
+  };
+
+  const resolveQueueItem = useCallback(
+    (queueItem: MediaQueueItem): MediaPlaybackSource | null => {
+      const item = items.find((candidate) => candidate.id === queueItem.id);
+      if (!item) return null;
+      return {
+        url: item.uri,
+        title: item.title,
+        element: item.kind,
+        isHls: false,
+        playbackId: item.id,
+        creator: item.creator,
+        thumbnailUrl: item.thumbnailUrl,
+        localFileDetails: {
+          filename: item.filename,
+          mimeType: item.mimeType,
+          durationSec: item.durationSec,
+          sizeBytes: item.sizeBytes,
+        },
+      };
+    },
+    [items],
+  );
+
+  const changeKind = (nextKind: "video" | "audio") => {
     setKind(nextKind);
+    setSelectedFolder(null);
     setItems([]);
     setOffset(0);
     setHasMore(false);
@@ -119,9 +376,12 @@ function DeviceMediaPage() {
       <PageContainer>
         <Panel className="px-5 py-10 text-center">
           <HardDrive className="mx-auto size-8 text-muted-foreground" />
-          <h2 className="mt-3 font-display text-xl font-semibold">Device media</h2>
+          <h2 className="mt-3 font-display text-xl font-semibold">
+            Device media
+          </h2>
           <p className="mt-1 text-sm text-muted-foreground">
-            Browsing the phone’s local audio and video library is available in the Android app.
+            Browsing the phone’s local audio and video library is available in
+            the Android app.
           </p>
         </Panel>
       </PageContainer>
@@ -132,27 +392,40 @@ function DeviceMediaPage() {
     <PageContainer className="flex flex-col gap-5">
       <div className="flex flex-wrap items-end justify-between gap-3">
         <div>
-          <p className="text-sm text-muted-foreground">Audio and video on this phone</p>
-          <h2 className="font-display text-2xl font-semibold tracking-tight">Device media</h2>
+          <p className="text-sm text-muted-foreground">
+            Audio and video on this phone
+          </p>
+          <h2 className="font-display text-2xl font-semibold tracking-tight">
+            Device media
+          </h2>
         </div>
-        <div className="flex items-center gap-2">
-          {(["all", "video", "audio"] as const).map((filter) => (
-            <Button
-              key={filter}
-              type="button"
-              size="sm"
-              variant={kind === filter ? "secondary" : "outline"}
-              disabled={
-                loading ||
-                !access?.granted ||
-                (filter === "video" && !access.videoGranted) ||
-                (filter === "audio" && !access.audioGranted)
-              }
-              onClick={() => changeKind(filter)}
-            >
-              {filter === "all" ? "All" : filter === "video" ? "Videos" : "Audio"}
-            </Button>
-          ))}
+        <div className="flex flex-wrap items-center gap-2">
+          <div
+            role="group"
+            aria-label="Device media type"
+            className="flex gap-1 rounded-full border border-border bg-card/70 p-1"
+          >
+            {(["video", "audio"] as const).map((filter) => (
+              <Button
+                key={filter}
+                type="button"
+                size="sm"
+                variant={kind === filter ? "secondary" : "outline"}
+                aria-pressed={kind === filter}
+                disabled={
+                  loading ||
+                  !access?.granted ||
+                  (filter === "video" && !access.videoGranted) ||
+                  (filter === "audio" && !access.audioGranted)
+                }
+                onClick={() => changeKind(filter)}
+              >
+                {filter === "video" ? <Clapperboard /> : <AudioLines />}
+                {filter === "video" ? "Videos" : "Audio"}
+              </Button>
+            ))}
+          </div>
+          <ViewModeToggle value={viewMode} onChange={setViewMode} />
           <Button
             type="button"
             variant="ghost"
@@ -183,7 +456,7 @@ function DeviceMediaPage() {
           </div>
           {items.length > 0 && (
             <span className="text-sm text-muted-foreground">
-              {items.length} {kind === "audio" ? "tracks" : kind === "video" ? "videos" : "items"}
+              {items.length} {kind === "audio" ? "tracks" : "videos"}
             </span>
           )}
         </div>
@@ -195,13 +468,16 @@ function DeviceMediaPage() {
               onRetry={() => void requestAccessAndLoad(kind)}
             />
           </div>
-        ) : !access?.granted ? (
+        ) : !access?.granted && !loading ? (
           <div className="px-5 pb-6 text-center">
             <div className="rounded-2xl border border-dashed border-border bg-muted/20 px-4 py-8">
               <HardDrive className="mx-auto size-8 text-muted-foreground" />
-              <h3 className="mt-3 font-semibold">Allow access to device media</h3>
+              <h3 className="mt-3 font-semibold">
+                Allow access to device media
+              </h3>
               <p className="mx-auto mt-1 max-w-lg text-sm text-muted-foreground">
-                MediaDock only reads audio and video items to show them here. You can change this permission any time in Android settings.
+                MediaDock only reads audio and video items to show them here.
+                You can change this permission any time in Android settings.
               </p>
               <Button
                 type="button"
@@ -214,7 +490,7 @@ function DeviceMediaPage() {
             </div>
           </div>
         ) : loading && items.length === 0 ? (
-          <div className="grid gap-4 px-5 pb-5 sm:grid-cols-2 xl:grid-cols-3">
+          <div className="grid grid-cols-2 gap-3 px-4 pb-5 sm:gap-4 sm:px-5 md:grid-cols-3 2xl:grid-cols-4">
             {Array.from({ length: 6 }).map((_, index) => (
               <Skeleton key={index} className="h-72 rounded-2xl" />
             ))}
@@ -229,75 +505,457 @@ function DeviceMediaPage() {
           </div>
         ) : (
           <>
-            <div className="grid gap-4 px-5 pb-5 sm:grid-cols-2 xl:grid-cols-3">
-              {visible.map((item) => (
-                <article
-                  key={item.id}
-                  className="overflow-hidden rounded-2xl border border-border bg-card/60"
-                >
-                  <MediaThumb
-                    src={item.thumbnailUrl}
-                    alt={item.title}
-                    kind={item.kind}
-                    badge={formatDuration(item.durationSec)}
-                    className="w-full"
-                  />
-                  <div className="space-y-3 p-4">
-                    <div className="min-w-0">
-                      <h3 className="truncate text-base font-semibold">{item.title}</h3>
-                      <p className="truncate text-sm text-muted-foreground">{item.creator}</p>
-                    </div>
-                    <div className="flex items-center justify-between gap-2 text-xs text-muted-foreground">
-                      <span className="truncate">{item.filename}</span>
-                      <span className="shrink-0">{formatBytes(item.sizeBytes)}</span>
-                    </div>
-                    <Button
-                      type="button"
-                      variant="outline"
-                      className="w-full gap-2"
-                      onClick={() =>
-                        setPlaybackSource({
-                          url: item.uri,
-                          title: item.title,
-                          element: item.kind,
-                          isHls: false,
-                        })
-                      }
+            {selectedFolder === null ? (
+              <div
+                className={
+                  viewMode === "grid"
+                    ? "grid grid-cols-2 gap-3 px-4 pb-5 sm:gap-4 sm:px-5 md:grid-cols-3 2xl:grid-cols-4"
+                    : "flex flex-col gap-3 px-4 pb-5 sm:px-5"
+                }
+              >
+                {groupedItems.map((group) => {
+                  const cover = group.items[0];
+                  if (!cover) return null;
+                  return (
+                    <article
+                      key={group.path}
+                      className="overflow-hidden rounded-2xl border border-border bg-card/70 shadow-sm transition-colors hover:border-primary/35"
                     >
-                      {item.kind === "video" ? <Clapperboard /> : <AudioLines />}
-                      {item.kind === "video" ? "Watch" : "Listen"}
-                      <Play className="ml-auto" />
-                    </Button>
-                  </div>
-                </article>
-              ))}
-            </div>
-            {hasMore && (
-              <div className="px-5 pb-5 text-center">
-                <Button
-                  type="button"
-                  variant="outline"
-                  disabled={loading}
-                  onClick={() => void loadPage(kind, offset, true)}
-                >
-                  {loading ? "Loading…" : "Load more"}
-                </Button>
+                      <div
+                        role="button"
+                        tabIndex={0}
+                        aria-label={`Open folder ${group.path}`}
+                        className={`group flex w-full text-left focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-inset focus-visible:ring-primary ${
+                          viewMode === "grid"
+                            ? "flex-col"
+                            : "flex-row items-stretch"
+                        }`}
+                        onClick={() => setSelectedFolder(group.path)}
+                        onKeyDown={(event) => {
+                          if (event.key === "Enter" || event.key === " ") {
+                            event.preventDefault();
+                            setSelectedFolder(group.path);
+                          }
+                        }}
+                      >
+                        <div className="relative block shrink-0">
+                          <MediaThumb
+                            src={cover.thumbnailUrl}
+                            alt={`${group.path} media`}
+                            kind={cover.kind}
+                            className={viewMode === "grid" ? "w-full" : "w-36"}
+                          />
+                          <span className="pointer-events-none absolute right-2 bottom-2 grid size-8 place-items-center rounded-lg bg-black/65 text-white">
+                            <FolderOpen className="size-4" />
+                          </span>
+                        </div>
+                        <span className="flex min-w-0 flex-1 flex-col justify-center gap-1.5 p-3">
+                          <span
+                            className="block truncate text-sm font-semibold"
+                            title={group.path}
+                          >
+                            {group.path === "Unsorted"
+                              ? "Other media"
+                              : group.path.replace(/\//g, " / ")}
+                          </span>
+                          <span className="block text-xs text-muted-foreground">
+                            {group.items.length}{" "}
+                            {kind === "audio" ? "tracks" : "videos"} ·{" "}
+                            {formatBytes(group.sizeBytes)}
+                          </span>
+                        </span>
+                      </div>
+                    </article>
+                  );
+                })}
               </div>
+            ) : (
+              <>
+                <div className="flex flex-wrap items-center gap-2 px-4 pt-3 sm:px-5">
+                  <Button
+                    type="button"
+                    variant="ghost"
+                    size="sm"
+                    onClick={() => setSelectedFolder(null)}
+                  >
+                    <ChevronLeft />
+                    {kind === "audio" ? "Audio folders" : "Video folders"}
+                  </Button>
+                  <span className="min-w-0 truncate text-sm font-medium text-muted-foreground">
+                    {selectedFolder.replace(/\//g, " / ")}
+                  </span>
+                </div>
+                {selectedGroup ? (
+                  <div
+                    className={
+                      viewMode === "grid"
+                        ? "grid grid-cols-2 gap-3 px-4 py-4 sm:gap-4 sm:px-5 md:grid-cols-3 2xl:grid-cols-4"
+                        : "flex flex-col gap-3 px-4 py-4 sm:px-5"
+                    }
+                  >
+                    {selectedGroup.items.map((item) => (
+                      <DeviceMediaCard
+                        key={item.id}
+                        item={item}
+                        viewMode={viewMode}
+                        onOpen={openMedia}
+                        onActions={openActions}
+                      />
+                    ))}
+                  </div>
+                ) : (
+                  <p className="px-5 py-8 text-center text-sm text-muted-foreground">
+                    No media in this folder matches your search.
+                  </p>
+                )}
+              </>
             )}
           </>
         )}
+        {hasMore && (
+          <div
+            ref={loadMoreRef}
+            role="status"
+            aria-live="polite"
+            className="px-5 pb-5 pt-2 text-center text-xs text-muted-foreground"
+          >
+            {loading ? "Loading more media…" : "Scroll to see more media"}
+          </div>
+        )}
       </Panel>
+      <Dialog open={Boolean(actionItem)} onOpenChange={closeActions}>
+        <DialogContent className="max-w-md">
+          <DialogHeader>
+            <DialogTitle>
+              {actionItem
+                ? `Media actions · ${actionItem.title}`
+                : "Media actions"}
+            </DialogTitle>
+            <DialogDescription>
+              Manage this file in your device media library.
+            </DialogDescription>
+          </DialogHeader>
+          {actionItem && actionMode === "menu" && (
+            <div className="grid gap-2">
+              <Button
+                type="button"
+                variant="outline"
+                className="justify-start"
+                onClick={() => void shareDeviceItem(actionItem)}
+              >
+                <Share2 /> Share to another app
+              </Button>
+              <Button
+                type="button"
+                variant="outline"
+                className="justify-start"
+                onClick={() => setActionMode("rename")}
+              >
+                <Pencil /> Rename
+              </Button>
+              <Button
+                type="button"
+                variant="outline"
+                className="justify-start"
+                onClick={() => setActionMode("move")}
+              >
+                <FolderInput /> Move to folder
+              </Button>
+              <Button
+                type="button"
+                variant="outline"
+                className="justify-start"
+                onClick={() => {
+                  setActionFilename(`Copy of ${actionItem.filename}`);
+                  setActionMode("copy");
+                }}
+              >
+                <Copy /> Copy to folder
+              </Button>
+              <Button
+                type="button"
+                variant="outline"
+                className="justify-start"
+                onClick={() => void copyMediaPath(actionItem)}
+              >
+                <Copy /> Copy file path
+              </Button>
+              <Button
+                type="button"
+                variant="destructive"
+                className="justify-start"
+                onClick={() => setActionMode("delete")}
+              >
+                <Trash2 /> Delete from device
+              </Button>
+            </div>
+          )}
+          {actionItem && actionMode === "rename" && (
+            <div className="space-y-2">
+              <label
+                htmlFor="device-media-rename"
+                className="text-sm font-medium"
+              >
+                File name
+              </label>
+              <input
+                id="device-media-rename"
+                value={actionFilename}
+                onChange={(event) => setActionFilename(event.target.value)}
+                className="h-10 w-full rounded-lg border border-border bg-background px-3 text-sm"
+                maxLength={240}
+                autoFocus
+              />
+            </div>
+          )}
+          {actionItem && (actionMode === "move" || actionMode === "copy") && (
+            <div className="space-y-3">
+              {actionMode === "copy" && (
+                <div className="space-y-2">
+                  <label
+                    htmlFor="device-media-copy-name"
+                    className="text-sm font-medium"
+                  >
+                    New file name
+                  </label>
+                  <input
+                    id="device-media-copy-name"
+                    value={actionFilename}
+                    onChange={(event) => setActionFilename(event.target.value)}
+                    className="h-10 w-full rounded-lg border border-border bg-background px-3 text-sm"
+                    maxLength={240}
+                  />
+                </div>
+              )}
+              <div className="space-y-2">
+                <label
+                  htmlFor="device-media-destination"
+                  className="text-sm font-medium"
+                >
+                  Destination folder
+                </label>
+                <select
+                  id="device-media-destination"
+                  value={destinationPath}
+                  onChange={(event) => setDestinationPath(event.target.value)}
+                  className="h-10 w-full rounded-lg border border-border bg-background px-3 text-sm"
+                >
+                  {groupedItems.map((group) => (
+                    <option
+                      key={group.path}
+                      value={
+                        group.items[0]?.relativePath ||
+                        (actionItem.kind === "video" ? "Movies/" : "Music/")
+                      }
+                    >
+                      {group.path === "Unsorted" ? "Other media" : group.path}
+                    </option>
+                  ))}
+                </select>
+              </div>
+            </div>
+          )}
+          {actionItem && actionMode === "delete" && (
+            <p className="text-sm text-muted-foreground">
+              This permanently deletes “{actionItem.filename}” from the phone.
+              Android may ask you to confirm the change.
+            </p>
+          )}
+          {actionMode !== "menu" && (
+            <DialogFooter>
+              <Button
+                type="button"
+                variant="outline"
+                disabled={actionBusy}
+                onClick={() => setActionMode("menu")}
+              >
+                Back
+              </Button>
+              <Button
+                type="button"
+                variant={actionMode === "delete" ? "destructive" : "default"}
+                disabled={actionBusy}
+                onClick={() => void runDeviceMediaAction()}
+              >
+                {actionBusy
+                  ? "Working…"
+                  : actionMode === "delete"
+                    ? "Delete permanently"
+                    : actionMode === "rename"
+                      ? "Save name"
+                      : actionMode === "move"
+                        ? "Move"
+                        : "Copy"}
+              </Button>
+            </DialogFooter>
+          )}
+        </DialogContent>
+      </Dialog>
       {access?.videoSelectedOnly && (
         <p className="text-xs text-muted-foreground">
-          Android granted access to selected videos only; only those items appear in this library.
+          Android granted access to selected videos only; only those items
+          appear in this library.
         </p>
       )}
       {playbackSource && (
         <MediaPlayerDialog
           source={playbackSource}
+          audioQueue={audioQueue}
+          videoQueue={videoQueue}
+          resolveQueueItem={resolveQueueItem}
           onClose={() => setPlaybackSource(null)}
         />
       )}
     </PageContainer>
   );
+}
+
+function DeviceMediaCard({
+  item,
+  viewMode,
+  onOpen,
+  onActions,
+}: {
+  item: DeviceMediaItem;
+  viewMode: ViewMode;
+  onOpen: (item: DeviceMediaItem) => void;
+  onActions: (item: DeviceMediaItem) => void;
+}) {
+  const longPressTimer = useRef<number | null>(null);
+  const longPressTriggered = useRef(false);
+  const clearLongPress = () => {
+    if (longPressTimer.current !== null) {
+      window.clearTimeout(longPressTimer.current);
+      longPressTimer.current = null;
+    }
+  };
+  useEffect(
+    () => () => {
+      if (longPressTimer.current !== null) {
+        window.clearTimeout(longPressTimer.current);
+      }
+    },
+    [],
+  );
+
+  return (
+    <article className="relative overflow-hidden rounded-2xl border border-border bg-card/70 shadow-sm transition-colors hover:border-primary/35">
+      <div
+        role="button"
+        tabIndex={0}
+        aria-label={`${item.kind === "video" ? "Watch" : "Listen to"} ${item.title}`}
+        className={`group flex w-full text-left focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-inset focus-visible:ring-primary ${
+          viewMode === "grid" ? "flex-col" : "flex-row items-stretch"
+        }`}
+        onPointerDown={(event) => {
+          if (event.button !== 0) return;
+          longPressTriggered.current = false;
+          clearLongPress();
+          longPressTimer.current = window.setTimeout(() => {
+            longPressTriggered.current = true;
+            onActions(item);
+          }, 550);
+        }}
+        onPointerUp={clearLongPress}
+        onPointerLeave={clearLongPress}
+        onPointerCancel={clearLongPress}
+        onContextMenu={(event) => {
+          event.preventDefault();
+          longPressTriggered.current = true;
+          clearLongPress();
+          onActions(item);
+        }}
+        onClick={() => {
+          if (longPressTriggered.current) {
+            longPressTriggered.current = false;
+            return;
+          }
+          onOpen(item);
+        }}
+        onKeyDown={(event) => {
+          if (event.key === "Enter" || event.key === " ") {
+            event.preventDefault();
+            onOpen(item);
+          }
+        }}
+      >
+        <div className="relative block shrink-0">
+          <MediaThumb
+            src={item.thumbnailUrl}
+            alt={item.title}
+            kind={item.kind}
+            badge={formatDuration(item.durationSec)}
+            className={
+              viewMode === "grid"
+                ? "w-full"
+                : item.kind === "audio"
+                  ? "w-28"
+                  : "w-36"
+            }
+          />
+          <span className="pointer-events-none absolute inset-0 grid place-items-center bg-black/0 text-white transition-colors group-hover:bg-black/25 group-focus-visible:bg-black/25">
+            <Play className="size-9 fill-current opacity-0 drop-shadow transition-opacity group-hover:opacity-100 group-focus-visible:opacity-100" />
+          </span>
+        </div>
+        <span className="flex min-w-0 flex-1 flex-col justify-between gap-2.5 p-3">
+          <span className="block min-w-0">
+            <span className="block truncate text-sm font-semibold leading-snug">
+              {item.title}
+            </span>
+            <span className="mt-1 block truncate text-xs text-muted-foreground">
+              {item.creator}
+            </span>
+          </span>
+          <span className="block truncate text-[11px] text-muted-foreground">
+            {item.filename}
+          </span>
+          <span className="flex flex-wrap items-center gap-x-2 gap-y-1 text-[10px] text-muted-foreground">
+            <span className="uppercase">
+              {item.mimeType.split("/").pop() ?? item.kind}
+            </span>
+            <span>{formatDuration(item.durationSec)}</span>
+            <span>{formatBytes(item.sizeBytes)}</span>
+          </span>
+          <span className="inline-flex w-fit items-center gap-1.5 rounded-lg bg-primary/10 px-2.5 py-1.5 text-xs font-medium text-primary">
+            {item.kind === "video" ? (
+              <Clapperboard className="size-3.5" />
+            ) : (
+              <AudioLines className="size-3.5" />
+            )}
+            {item.kind === "video" ? "Watch video" : "Listen"}
+          </span>
+        </span>
+      </div>
+      <Button
+        type="button"
+        variant="secondary"
+        size="icon-sm"
+        aria-label={`Actions for ${item.title}`}
+        className="absolute top-2 right-2 z-10 bg-background/90 shadow-md"
+        onClick={(event) => {
+          event.stopPropagation();
+          onActions(item);
+        }}
+      >
+        <MoreVertical />
+      </Button>
+    </article>
+  );
+}
+
+function toQueueItem(item: DeviceMediaItem): MediaQueueItem {
+  return {
+    id: item.id,
+    kind: item.kind,
+    filename: item.filename,
+    title: item.title,
+    creator: item.creator,
+    thumbnailUrl: item.thumbnailUrl,
+    localFileDetails: {
+      filename: item.filename,
+      mimeType: item.mimeType,
+      durationSec: item.durationSec,
+      sizeBytes: item.sizeBytes,
+    },
+  };
 }

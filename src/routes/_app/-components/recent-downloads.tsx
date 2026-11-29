@@ -71,8 +71,17 @@ function QuickActions({ entry }: { entry: HistoryEntry }) {
       {hasFile ? (
         <Tooltip>
           <TooltipTrigger render={<Button variant="ghost" size="icon-sm" aria-label="Open file" onClick={async () => {
-            const source = await files.open(entry.libraryId ?? entry.id, filename, entry.filePath);
-            if (source) setPlaybackSource(source);
+            const playbackId = entry.libraryId ?? entry.id;
+            const source = await files.open(playbackId, filename, entry.filePath);
+            if (source) {
+              setPlaybackSource({
+                ...source,
+                playbackId,
+                sourceUrl: entry.sourceUrl,
+                creator: entry.creator,
+                thumbnailUrl: entry.thumbnailUrl,
+              });
+            }
           }} />}>
             <Play />
           </TooltipTrigger>

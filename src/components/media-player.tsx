@@ -1,14 +1,761 @@
-import { useEffect, useRef, useState } from "react";
-import type { RemoteMediaSource } from "@/lib/media-player.ts";
+import {
+  useCallback,
+  useEffect,
+  useRef,
+  useState,
+  type PointerEvent as ReactPointerEvent,
+  type MouseEvent as ReactMouseEvent,
+  type ChangeEvent,
+} from "react";
+import { Capacitor } from "@capacitor/core";
+import {
+  AudioLines,
+  Check,
+  ChevronDown,
+  Heart,
+  ListVideo,
+  Lock,
+  Maximize,
+  Minimize,
+  Pause,
+  Play,
+  Repeat,
+  Repeat1,
+  RotateCcw,
+  RotateCw,
+  Shuffle,
+  SkipBack,
+  SkipForward,
+  Unlock,
+  Volume2,
+  VolumeX,
+} from "lucide-react";
+import {
+  getMediaPlaybackErrorMessage,
+  type RemoteMediaSource,
+} from "@/lib/media-player.ts";
+import type { MediaQueueItem } from "@/services/types.ts";
+import {
+  addNativePlaybackListener,
+  stopNativePlayback,
+  updateNativePlayback,
+} from "@/services/native-background-playback.ts";
+import {
+  setNativeImmersiveMode,
+  setNativeOrientationLock,
+} from "@/services/native-display.ts";
+import { Button } from "@/components/ui/button.tsx";
+import MediaPlayerActions from "@/components/media-player-actions.tsx";
+import { useAudioFavorites } from "@/hooks/use-audio-favorites.ts";
+import { usePlaybackPreferences } from "@/hooks/use-playback-preferences.ts";
+import {
+  clearPlaybackPosition,
+  getPlaybackPositionKey,
+  loadPlaybackPosition,
+  loadPlaybackPreferences,
+  savePlaybackPosition,
+} from "@/services/playback-preferences.ts";
 
 type MediaPlayerProps = {
   source: RemoteMediaSource & { title: string };
+  audioQueue?: MediaQueueItem[];
+  videoQueue?: MediaQueueItem[];
+  onSelectAudioTrack?: (itemId: string) => void;
+  onSelectVideoTrack?: (itemId: string) => void;
+  onNavigateAudioTrack?: (direction: -1 | 1) => void;
+  onNavigateVideoTrack?: (direction: -1 | 1) => void;
+  onAudioEnded?: () => void;
+  onPlayAsAudio?: () => void;
+  onClosePlayer?: () => void;
 };
 
-export default function MediaPlayer({ source }: MediaPlayerProps) {
+type PlayerAspect = "fit" | "fill" | "original";
+type GestureMode = "seek" | "volume" | "brightness";
+type PlayerGesture = {
+  pointerId: number;
+  mode: GestureMode;
+  startX: number;
+  startY: number;
+  startValue: number;
+};
+
+function formatTime(seconds: number): string {
+  if (!Number.isFinite(seconds) || seconds < 0) return "0:00";
+  const minutes = Math.floor(seconds / 60);
+  const remaining = Math.floor(seconds % 60);
+  return `${minutes}:${remaining.toString().padStart(2, "0")}`;
+}
+
+export default function MediaPlayer({
+  source,
+  audioQueue = [],
+  videoQueue = [],
+  onSelectAudioTrack,
+  onSelectVideoTrack,
+  onNavigateAudioTrack,
+  onNavigateVideoTrack,
+  onAudioEnded,
+  onPlayAsAudio,
+  onClosePlayer,
+}: MediaPlayerProps) {
   const videoRef = useRef<HTMLVideoElement>(null);
   const audioRef = useRef<HTMLAudioElement>(null);
+  const playerRootRef = useRef<HTMLDivElement>(null);
+  const stageRef = useRef<HTMLDivElement>(null);
+  const resumedPositionKey = useRef<string | null>(null);
+  const lastSavedPosition = useRef(0);
+  const autoplaySourceKey = useRef<string | null>(null);
+  const activePointers = useRef(new Map<number, { x: number; y: number }>());
+  const gesture = useRef<PlayerGesture | null>(null);
+  const pinch = useRef<{ distance: number; scale: number } | null>(null);
+  const lastTap = useRef<{ time: number; side: -1 | 0 | 1 } | null>(null);
+  const ignoreClickUntil = useRef(0);
+  const feedbackTimer = useRef<number | null>(null);
+  const orientationLockedRef = useRef(false);
+  const audioContextRef = useRef<AudioContext | null>(null);
+  const audioGainRef = useRef<GainNode | null>(null);
+  const audioSourceConnected = useRef(false);
+  const lastNativePlaybackSync = useRef(0);
+  const suppressNativePlaybackSync = useRef(false);
+  const onNavigateAudioTrackRef = useRef(onNavigateAudioTrack);
+  const previousTitle = useRef(source.title);
   const [error, setError] = useState<string | null>(null);
+  const [aspect, setAspect] = useState<PlayerAspect>("fit");
+  const [controlsVisible, setControlsVisible] = useState(true);
+  const [controlsLocked, setControlsLocked] = useState(false);
+  const [isPlaying, setIsPlaying] = useState(false);
+  const [isFullscreen, setIsFullscreen] = useState(false);
+  const [orientationLocked, setOrientationLocked] = useState(false);
+  const [controlsActivity, setControlsActivity] = useState(0);
+  const [currentTime, setCurrentTime] = useState(0);
+  const [duration, setDuration] = useState(0);
+  const [volume, setVolume] = useState(1);
+  const [brightness, setBrightness] = useState(1);
+  const [zoom, setZoom] = useState(1);
+  const [gestureFeedback, setGestureFeedback] = useState("");
+  const [boostEnabled, setBoostEnabled] = useState(false);
+  const [transitionTitle, setTransitionTitle] = useState("");
+  const [aspectMenuOpen, setAspectMenuOpen] = useState(false);
+  const [videoListOpen, setVideoListOpen] = useState(false);
+  const [framePoster, setFramePoster] = useState<string | null>(null);
+  const { preferences, update: updatePreferences } = usePlaybackPreferences();
+  const {
+    favorites,
+    error: favoriteError,
+    toggle: toggleFavorite,
+  } = useAudioFavorites();
+  const isAndroid = Capacitor.getPlatform() === "android";
+  const isFavorite = Boolean(
+    source.playbackId && favorites.includes(source.playbackId),
+  );
+  const positionKey = getPlaybackPositionKey(source);
+  const audioQueueIndex = audioQueue.findIndex(
+    (item) => item.id === source.playbackId,
+  );
+  const supportsMediaSession =
+    isAndroid ||
+    (typeof navigator !== "undefined" &&
+      Boolean(navigator.mediaSession) &&
+      typeof MediaMetadata !== "undefined");
+  const videoQueueIndex = videoQueue.findIndex(
+    (item) => item.id === source.playbackId,
+  );
+  const nextVideoItem =
+    videoQueue[videoQueueIndex + 1] ??
+    (preferences.repeatMode === "all" ? videoQueue[0] : undefined);
+
+  useEffect(() => {
+    onNavigateAudioTrackRef.current = onNavigateAudioTrack;
+  }, [onNavigateAudioTrack]);
+
+  const syncNativePlayback = useCallback(
+    (force = false, playingOverride?: boolean) => {
+      if (
+        !isAndroid ||
+        source.element !== "audio" ||
+        suppressNativePlaybackSync.current
+      ) {
+        return;
+      }
+      const player = audioRef.current;
+      if (!player) return;
+      const now = Date.now();
+      if (!force && now - lastNativePlaybackSync.current < 1000) return;
+      lastNativePlaybackSync.current = now;
+      void updateNativePlayback({
+        title: source.mediaInfo?.title ?? source.title,
+        artist: source.creator ?? source.mediaInfo?.creator ?? "",
+        positionSeconds: Number.isFinite(player.currentTime)
+          ? player.currentTime
+          : 0,
+        durationSeconds: Number.isFinite(player.duration) ? player.duration : 0,
+        isPlaying: playingOverride ?? !player.paused,
+        canSkipPrevious:
+          Boolean(onNavigateAudioTrack) &&
+          audioQueueIndex >= 0 &&
+          (audioQueueIndex > 0 || preferences.repeatMode === "all"),
+        canSkipNext:
+          Boolean(onNavigateAudioTrack) &&
+          audioQueueIndex >= 0 &&
+          (audioQueueIndex < audioQueue.length - 1 ||
+            preferences.repeatMode === "all" ||
+            preferences.shufflePlayback),
+      }).catch((caughtError: unknown) => {
+        setError(
+          caughtError instanceof Error
+            ? `Android background playback controls are unavailable: ${caughtError.message}`
+            : "Android background playback controls are unavailable.",
+        );
+      });
+    },
+    [
+      audioQueue.length,
+      audioQueueIndex,
+      isAndroid,
+      onNavigateAudioTrack,
+      preferences.repeatMode,
+      preferences.shufflePlayback,
+      source.creator,
+      source.element,
+      source.mediaInfo,
+      source.title,
+    ],
+  );
+
+  const currentPlayer = useCallback(
+    () => (source.element === "audio" ? audioRef.current : videoRef.current),
+    [source.element],
+  );
+
+  useEffect(() => {
+    if (!isAndroid || source.element !== "audio") return undefined;
+    let active = true;
+    let listener: { remove: () => Promise<void> } | undefined;
+    void addNativePlaybackListener((event) => {
+      if (!active) return;
+      const player = audioRef.current;
+      if (!player) return;
+      switch (event.action) {
+        case "play":
+          void player
+            .play()
+            .catch((caughtError: unknown) =>
+              setError(
+                caughtError instanceof Error
+                  ? caughtError.message
+                  : "Could not resume audio from the notification.",
+              ),
+            );
+          break;
+        case "pause":
+          player.pause();
+          break;
+        case "stop":
+          suppressNativePlaybackSync.current = true;
+          player.pause();
+          void stopNativePlayback()
+            .catch((caughtError: unknown) => {
+              console.error(
+                "Could not stop Android background playback.",
+                caughtError,
+              );
+            })
+            .finally(() => {
+              suppressNativePlaybackSync.current = false;
+            });
+          break;
+        case "previous":
+          onNavigateAudioTrackRef.current?.(-1);
+          break;
+        case "next":
+          onNavigateAudioTrackRef.current?.(1);
+          break;
+        case "seekTo":
+          if (Number.isFinite(player.duration)) {
+            player.currentTime = Math.max(
+              0,
+              Math.min(player.duration, event.positionSeconds),
+            );
+            setCurrentTime(player.currentTime);
+          }
+          break;
+      }
+    })
+      .then((handle) => {
+        if (active) listener = handle;
+        else void handle.remove();
+      })
+      .catch((caughtError: unknown) => {
+        if (active) {
+          setError(
+            caughtError instanceof Error
+              ? `Android media controls could not be connected: ${caughtError.message}`
+              : "Android media controls could not be connected.",
+          );
+        }
+      });
+    return () => {
+      active = false;
+      if (listener) {
+        void listener.remove().catch((caughtError: unknown) => {
+          console.error(
+            "Could not remove Android media control listener.",
+            caughtError,
+          );
+        });
+      }
+      void stopNativePlayback().catch((caughtError: unknown) => {
+        console.error(
+          "Could not stop Android background playback.",
+          caughtError,
+        );
+      });
+    };
+  }, [isAndroid, source.element]);
+
+  const saveCurrentPosition = useCallback(
+    (clear = false) => {
+      const player = currentPlayer();
+      if (!player || !positionKey) return;
+      try {
+        if (clear) {
+          clearPlaybackPosition(positionKey);
+        } else if (!Number.isFinite(player.duration)) {
+          return;
+        } else if (
+          player.currentTime >= player.duration - 1 ||
+          !loadPlaybackPreferences().resumePlayback
+        ) {
+          clearPlaybackPosition(positionKey);
+        } else if (Number.isFinite(player.currentTime)) {
+          savePlaybackPosition(positionKey, player.currentTime);
+        }
+      } catch (caughtError) {
+        setError(
+          caughtError instanceof Error
+            ? caughtError.message
+            : "Could not save the playback position.",
+        );
+      }
+    },
+    [currentPlayer, positionKey],
+  );
+
+  const handleLoadedMetadata = useCallback(() => {
+    const player = currentPlayer();
+    if (player && Number.isFinite(player.duration)) {
+      setDuration(player.duration);
+      setCurrentTime(player.currentTime);
+      setVolume(player.volume);
+    }
+    if (!positionKey || resumedPositionKey.current === positionKey) return;
+    resumedPositionKey.current = positionKey;
+    try {
+      if (!loadPlaybackPreferences().resumePlayback) return;
+      const savedPosition = loadPlaybackPosition(positionKey);
+      if (
+        player &&
+        savedPosition !== null &&
+        Number.isFinite(player.duration) &&
+        savedPosition > 0 &&
+        savedPosition < player.duration - 3
+      ) {
+        player.currentTime = savedPosition;
+      }
+    } catch (caughtError) {
+      setError(
+        caughtError instanceof Error
+          ? caughtError.message
+          : "Could not restore the playback position.",
+      );
+    }
+  }, [currentPlayer, positionKey]);
+
+  const handleVideoCanPlay = () => {
+    const player = videoRef.current;
+    const sourceKey = positionKey ?? source.url;
+    if (!player || autoplaySourceKey.current === sourceKey) return;
+    autoplaySourceKey.current = sourceKey;
+    if (!player.paused) return;
+    void player.play().catch((caughtError: unknown) => {
+      setError(
+        caughtError instanceof Error
+          ? `Video could not start automatically: ${caughtError.message}`
+          : "Video could not start automatically. Try the play control.",
+      );
+    });
+  };
+
+  const captureVideoPoster = () => {
+    const video = videoRef.current;
+    if (
+      source.thumbnailUrl ||
+      !video ||
+      video.readyState < HTMLMediaElement.HAVE_CURRENT_DATA ||
+      !video.videoWidth ||
+      !video.videoHeight
+    ) {
+      return;
+    }
+
+    try {
+      const sourceUrl = new URL(source.url, window.location.href);
+      if (
+        sourceUrl.origin !== window.location.origin &&
+        sourceUrl.protocol !== "blob:"
+      ) {
+        return;
+      }
+
+      const canvas = document.createElement("canvas");
+      canvas.width = video.videoWidth;
+      canvas.height = video.videoHeight;
+      const context = canvas.getContext("2d");
+      if (!context) return;
+      context.drawImage(video, 0, 0, canvas.width, canvas.height);
+      setFramePoster(canvas.toDataURL("image/jpeg", 0.88));
+    } catch (caughtError) {
+      console.warn("Could not capture a video preview frame.", caughtError);
+    }
+  };
+
+  const handleTimeUpdate = useCallback(() => {
+    const player = currentPlayer();
+    if (!player || !Number.isFinite(player.currentTime)) return;
+    setCurrentTime(player.currentTime);
+    if (Number.isFinite(player.duration)) setDuration(player.duration);
+    if (!positionKey) return;
+    if (
+      player.currentTime < lastSavedPosition.current ||
+      player.currentTime - lastSavedPosition.current >= 5
+    ) {
+      lastSavedPosition.current = player.currentTime;
+      saveCurrentPosition();
+    }
+    syncNativePlayback();
+  }, [currentPlayer, positionKey, saveCurrentPosition, syncNativePlayback]);
+
+  const handlePause = useCallback(() => {
+    setIsPlaying(false);
+    syncNativePlayback(true, false);
+    const player = currentPlayer();
+    if (!player || !Number.isFinite(player.duration)) return;
+    saveCurrentPosition();
+  }, [currentPlayer, saveCurrentPosition, syncNativePlayback]);
+
+  const showFeedback = (message: string) => {
+    setGestureFeedback(message);
+    if (feedbackTimer.current !== null) {
+      window.clearTimeout(feedbackTimer.current);
+    }
+    feedbackTimer.current = window.setTimeout(
+      () => setGestureFeedback(""),
+      1200,
+    );
+  };
+
+  const revealControls = () => {
+    setControlsVisible(true);
+    setControlsActivity((activity) => activity + 1);
+  };
+
+  const seekBy = (seconds: number) => {
+    const player = currentPlayer();
+    if (!player || !Number.isFinite(player.duration)) return;
+    player.currentTime = Math.max(
+      0,
+      Math.min(player.duration, player.currentTime + seconds),
+    );
+    setCurrentTime(player.currentTime);
+    showFeedback(`${seconds > 0 ? "+" : ""}${seconds}s`);
+  };
+
+  const togglePlayback = () => {
+    const player = currentPlayer();
+    if (!player) return;
+    if (player.paused) {
+      void player.play().catch((caughtError: unknown) => {
+        setError(
+          caughtError instanceof Error
+            ? caughtError.message
+            : "Playback could not be started.",
+        );
+      });
+    } else {
+      player.pause();
+    }
+  };
+
+  const handleStageClick = (event: ReactMouseEvent<HTMLDivElement>) => {
+    if (controlsLocked || Date.now() < ignoreClickUntil.current) return;
+    if ((event.target as HTMLElement).closest("[data-player-controls]")) {
+      return;
+    }
+    if (aspectMenuOpen || videoListOpen) {
+      setAspectMenuOpen(false);
+      setVideoListOpen(false);
+      revealControls();
+      return;
+    }
+    const stage = stageRef.current;
+    if (!stage) return;
+    const bounds = stage.getBoundingClientRect();
+    if (bounds.width <= 0 || bounds.height <= 0) return;
+    const relativeX = event.clientX - bounds.left;
+    const ratio = relativeX / bounds.width;
+    const side: -1 | 0 | 1 = ratio < 0.3 ? -1 : ratio > 0.7 ? 1 : 0;
+    const now = Date.now();
+    if (
+      lastTap.current &&
+      now - lastTap.current.time < 320 &&
+      lastTap.current.side === side
+    ) {
+      lastTap.current = null;
+      if (side === 0) togglePlayback();
+      else if (preferences.doubleTapToSeek) {
+        seekBy(side * preferences.doubleTapSeekSeconds);
+      }
+      return;
+    }
+    lastTap.current = { time: now, side };
+    revealControls();
+  };
+
+  const handlePointerDown = (event: ReactPointerEvent<HTMLDivElement>) => {
+    if (controlsLocked) return;
+    if ((event.target as HTMLElement).closest("[data-player-controls]")) return;
+    revealControls();
+    const stage = stageRef.current;
+    if (!stage) return;
+    const bounds = stage.getBoundingClientRect();
+    activePointers.current.set(event.pointerId, {
+      x: event.clientX,
+      y: event.clientY,
+    });
+
+    if (preferences.twoFingerZoom && activePointers.current.size === 2) {
+      const points = Array.from(activePointers.current.values());
+      const distance = Math.hypot(
+        points[0].x - points[1].x,
+        points[0].y - points[1].y,
+      );
+      pinch.current = { distance, scale: zoom };
+      gesture.current = null;
+      if (typeof event.currentTarget.setPointerCapture === "function") {
+        event.currentTarget.setPointerCapture(event.pointerId);
+      }
+      event.preventDefault();
+      return;
+    }
+    if (activePointers.current.size > 1 || bounds.width <= 0) return;
+
+    const positionRatio = (event.clientX - bounds.left) / bounds.width;
+    let mode: GestureMode | null = null;
+    let startValue = 0;
+    if (positionRatio <= 0.18 && preferences.brightnessGestures) {
+      mode = "brightness";
+      startValue = brightness;
+    } else if (positionRatio >= 0.82 && preferences.volumeGestures) {
+      mode = "volume";
+      startValue = videoRef.current?.volume ?? volume;
+    } else if (preferences.swipeToSeek) {
+      mode = "seek";
+      startValue = videoRef.current?.currentTime ?? currentTime;
+    }
+    if (!mode) return;
+    gesture.current = {
+      pointerId: event.pointerId,
+      mode,
+      startX: event.clientX,
+      startY: event.clientY,
+      startValue,
+    };
+    if (typeof event.currentTarget.setPointerCapture === "function") {
+      event.currentTarget.setPointerCapture(event.pointerId);
+    }
+  };
+
+  const handlePointerMove = (event: ReactPointerEvent<HTMLDivElement>) => {
+    if (!activePointers.current.has(event.pointerId)) return;
+    activePointers.current.set(event.pointerId, {
+      x: event.clientX,
+      y: event.clientY,
+    });
+
+    if (pinch.current && activePointers.current.size === 2) {
+      const points = Array.from(activePointers.current.values());
+      const distance = Math.hypot(
+        points[0].x - points[1].x,
+        points[0].y - points[1].y,
+      );
+      if (pinch.current.distance > 0) {
+        const nextZoom = Math.max(
+          1,
+          Math.min(
+            3,
+            pinch.current.scale * (distance / pinch.current.distance),
+          ),
+        );
+        setZoom(nextZoom);
+        showFeedback(`${Math.round(nextZoom * 100)}% zoom`);
+      }
+      event.preventDefault();
+      return;
+    }
+
+    const activeGesture = gesture.current;
+    const stage = stageRef.current;
+    if (
+      !activeGesture ||
+      activeGesture.pointerId !== event.pointerId ||
+      !stage
+    ) {
+      return;
+    }
+    const bounds = stage.getBoundingClientRect();
+    if (bounds.width <= 0 || bounds.height <= 0) return;
+    if (activeGesture.mode === "seek" && Number.isFinite(duration)) {
+      const offset =
+        ((event.clientX - activeGesture.startX) / bounds.width) * duration;
+      const player = videoRef.current;
+      if (player) {
+        player.currentTime = Math.max(
+          0,
+          Math.min(duration, activeGesture.startValue + offset),
+        );
+        setCurrentTime(player.currentTime);
+        showFeedback(formatTime(player.currentTime));
+      }
+    } else if (activeGesture.mode === "volume") {
+      const nextVolume = Math.max(
+        0,
+        Math.min(
+          1,
+          activeGesture.startValue +
+            (activeGesture.startY - event.clientY) / bounds.height,
+        ),
+      );
+      if (videoRef.current) videoRef.current.volume = nextVolume;
+      setVolume(nextVolume);
+      showFeedback(`Volume ${Math.round(nextVolume * 100)}%`);
+    } else if (activeGesture.mode === "brightness") {
+      const nextBrightness = Math.max(
+        0.3,
+        Math.min(
+          1.5,
+          activeGesture.startValue +
+            (activeGesture.startY - event.clientY) / bounds.height,
+        ),
+      );
+      setBrightness(nextBrightness);
+      showFeedback(`Video brightness ${Math.round(nextBrightness * 100)}%`);
+    }
+    ignoreClickUntil.current = Date.now() + 350;
+    event.preventDefault();
+  };
+
+  const handlePointerEnd = (event: ReactPointerEvent<HTMLDivElement>) => {
+    activePointers.current.delete(event.pointerId);
+    if (
+      typeof event.currentTarget.hasPointerCapture === "function" &&
+      event.currentTarget.hasPointerCapture(event.pointerId)
+    ) {
+      event.currentTarget.releasePointerCapture(event.pointerId);
+    }
+    if (activePointers.current.size < 2) pinch.current = null;
+    if (
+      gesture.current?.pointerId === event.pointerId ||
+      activePointers.current.size === 0
+    ) {
+      gesture.current = null;
+    }
+  };
+
+  const handleFullscreen = async () => {
+    const playerRoot = playerRootRef.current;
+    if (!playerRoot) return;
+    try {
+      const enabled = !isFullscreen;
+      if (isAndroid) {
+        await setNativeImmersiveMode(enabled);
+        setIsFullscreen(enabled);
+      } else if (document.fullscreenElement === playerRoot) {
+        await document.exitFullscreen();
+      } else {
+        if (typeof playerRoot.requestFullscreen !== "function") {
+          throw new Error("Fullscreen mode is unavailable on this device.");
+        }
+        await playerRoot.requestFullscreen();
+      }
+    } catch (caughtError) {
+      setError(
+        caughtError instanceof Error
+          ? caughtError.message
+          : "Fullscreen mode is unavailable on this device.",
+      );
+    }
+  };
+
+  const handleOrientationLock = async () => {
+    const stage = stageRef.current;
+    if (!stage) return;
+    if (isAndroid) {
+      try {
+        const locked = !orientationLocked;
+        await setNativeOrientationLock(locked);
+        orientationLockedRef.current = locked;
+        setOrientationLocked(locked);
+      } catch (caughtError) {
+        setError(
+          caughtError instanceof Error
+            ? `Could not change screen orientation: ${caughtError.message}`
+            : "Could not change screen orientation on this device.",
+        );
+      }
+      return;
+    }
+
+    const orientation = window.screen.orientation;
+    if (!orientation || typeof orientation.lock !== "function") {
+      setError("Screen orientation locking is not supported on this device.");
+      return;
+    }
+    try {
+      if (orientationLocked) {
+        orientation.unlock();
+        orientationLockedRef.current = false;
+        setOrientationLocked(false);
+      } else {
+        const playerRoot = playerRootRef.current;
+        if (
+          playerRoot &&
+          document.fullscreenElement !== playerRoot &&
+          typeof playerRoot.requestFullscreen === "function"
+        ) {
+          await playerRoot.requestFullscreen();
+        }
+        await orientation.lock("landscape");
+        orientationLockedRef.current = true;
+        setOrientationLocked(true);
+      }
+    } catch (caughtError) {
+      try {
+        orientation.unlock();
+        orientationLockedRef.current = false;
+      } catch (unlockError) {
+        console.error(
+          "Could not release screen orientation lock.",
+          unlockError,
+        );
+      }
+      setOrientationLocked(false);
+      setError(
+        caughtError instanceof Error
+          ? `Orientation lock is unavailable: ${caughtError.message}`
+          : "Orientation lock is unavailable on this device.",
+      );
+    }
+  };
 
   useEffect(() => {
     const player =
@@ -17,9 +764,15 @@ export default function MediaPlayer({ source }: MediaPlayerProps) {
     let active = true;
     let hls: import("hls.js").default | undefined;
     setError(null);
+    setIsPlaying(false);
+    setFramePoster(null);
+    autoplaySourceKey.current = null;
+    resumedPositionKey.current = null;
+    lastSavedPosition.current = 0;
 
     const clearPlayer = () => {
       active = false;
+      saveCurrentPosition();
       hls?.destroy();
       player.pause();
       player.removeAttribute("src");
@@ -62,39 +815,1050 @@ export default function MediaPlayer({ source }: MediaPlayerProps) {
       });
 
     return clearPlayer;
-  }, [source]);
+  }, [positionKey, saveCurrentPosition, source]);
+
+  useEffect(() => {
+    const handleFullscreenChange = () => {
+      const fullscreen = document.fullscreenElement === playerRootRef.current;
+      if (!isAndroid) setIsFullscreen(fullscreen);
+      if (!fullscreen && orientationLockedRef.current) {
+        if (isAndroid) {
+          void setNativeOrientationLock(false).catch((unlockError: unknown) => {
+            console.error(
+              "Could not release screen orientation lock.",
+              unlockError,
+            );
+            setError("Could not release the screen orientation lock.");
+          });
+        } else {
+          try {
+            window.screen.orientation.unlock();
+          } catch (unlockError) {
+            console.error(
+              "Could not release screen orientation lock.",
+              unlockError,
+            );
+            setError("Could not release the screen orientation lock.");
+          }
+        }
+        orientationLockedRef.current = false;
+        setOrientationLocked(false);
+      }
+    };
+    document.addEventListener("fullscreenchange", handleFullscreenChange);
+    return () =>
+      document.removeEventListener("fullscreenchange", handleFullscreenChange);
+  }, [isAndroid]);
+
+  useEffect(() => {
+    if (!isAndroid || source.element !== "video") return undefined;
+
+    let active = true;
+    void setNativeImmersiveMode(true)
+      .then(() => {
+        if (active) setIsFullscreen(true);
+      })
+      .catch((caughtError: unknown) => {
+        if (!active) return;
+        setError(
+          caughtError instanceof Error
+            ? `Could not enter full screen: ${caughtError.message}`
+            : "Could not enter full screen on this device.",
+        );
+      });
+
+    return () => {
+      active = false;
+      void setNativeImmersiveMode(false).catch((caughtError: unknown) => {
+        console.error("Could not restore Android system bars.", caughtError);
+      });
+      if (orientationLockedRef.current) {
+        orientationLockedRef.current = false;
+        void setNativeOrientationLock(false).catch((caughtError: unknown) => {
+          console.error(
+            "Could not release screen orientation lock.",
+            caughtError,
+          );
+        });
+      }
+    };
+  }, [isAndroid, source.element]);
+
+  useEffect(() => {
+    if (!controlsVisible || controlsLocked) return undefined;
+    const timeout = window.setTimeout(() => setControlsVisible(false), 3500);
+    return () => window.clearTimeout(timeout);
+  }, [controlsActivity, controlsLocked, controlsVisible]);
+
+  useEffect(
+    () => () => {
+      if (feedbackTimer.current !== null) {
+        window.clearTimeout(feedbackTimer.current);
+      }
+      if (orientationLockedRef.current) {
+        if (isAndroid) {
+          void setNativeOrientationLock(false).catch((unlockError: unknown) => {
+            console.error(
+              "Could not release screen orientation lock.",
+              unlockError,
+            );
+          });
+        } else {
+          try {
+            window.screen.orientation.unlock();
+          } catch (unlockError) {
+            console.error(
+              "Could not release screen orientation lock.",
+              unlockError,
+            );
+          }
+        }
+      }
+      if (document.fullscreenElement === playerRootRef.current) {
+        void document.exitFullscreen().catch((fullscreenError: unknown) => {
+          console.error(
+            "Could not exit fullscreen when closing the player.",
+            fullscreenError,
+          );
+        });
+      }
+    },
+    [isAndroid],
+  );
+
+  const handleSeekChange = (event: ChangeEvent<HTMLInputElement>) => {
+    const player = currentPlayer();
+    if (!player) return;
+    player.currentTime = Number(event.target.value);
+    setCurrentTime(player.currentTime);
+  };
+
+  const handleVolumeChange = (event: ChangeEvent<HTMLInputElement>) => {
+    const nextVolume = Number(event.target.value);
+    const player = currentPlayer();
+    if (player) player.volume = nextVolume;
+    setVolume(nextVolume);
+  };
+
+  const enableAudioBoost = async () => {
+    const player = audioRef.current;
+    if (!player) return;
+    try {
+      const context = audioContextRef.current ?? new window.AudioContext();
+      audioContextRef.current = context;
+      await context.resume();
+      if (!audioSourceConnected.current) {
+        const sourceNode = context.createMediaElementSource(player);
+        const gain = context.createGain();
+        sourceNode.connect(gain);
+        gain.connect(context.destination);
+        audioGainRef.current = gain;
+        audioSourceConnected.current = true;
+      }
+      if (!audioGainRef.current) {
+        throw new Error("The audio boost pipeline could not be initialized.");
+      }
+      audioGainRef.current.gain.value = preferences.audioBoostPercent / 100;
+      setBoostEnabled(true);
+      setError(null);
+    } catch (caughtError) {
+      setError(
+        caughtError instanceof Error
+          ? `Audio boost is unavailable: ${caughtError.message}`
+          : "Audio boost is unavailable in this browser or for this media source.",
+      );
+    }
+  };
+
+  const cycleRepeatMode = () => {
+    const modes = ["off", "one", "all"] as const;
+    const index = modes.indexOf(preferences.repeatMode);
+    updatePreferences({ repeatMode: modes[(index + 1) % modes.length] });
+  };
+
+  useEffect(() => {
+    if (source.element === "video" && previousTitle.current !== source.title) {
+      setTransitionTitle(source.title);
+      const timeout = window.setTimeout(() => setTransitionTitle(""), 2200);
+      previousTitle.current = source.title;
+      return () => window.clearTimeout(timeout);
+    }
+    previousTitle.current = source.title;
+    return undefined;
+  }, [source.element, source.title]);
+
+  useEffect(() => {
+    if (
+      source.element !== "audio" ||
+      isAndroid ||
+      !("mediaSession" in navigator)
+    ) {
+      return undefined;
+    }
+    const session = navigator.mediaSession;
+    if (!session || typeof MediaMetadata === "undefined") return undefined;
+    const player = audioRef.current;
+    if (!player) return undefined;
+
+    try {
+      session.metadata = new MediaMetadata({
+        title: source.mediaInfo?.title ?? source.title,
+        artist: source.creator ?? source.mediaInfo?.creator ?? "",
+        album: "MediaDock",
+        artwork: source.thumbnailUrl
+          ? [{ src: source.thumbnailUrl, sizes: "512x512" }]
+          : undefined,
+      });
+      session.playbackState = isPlaying ? "playing" : "paused";
+    } catch (caughtError) {
+      console.warn("Could not update lock-screen media metadata.", caughtError);
+    }
+
+    const setAction = (
+      action: MediaSessionAction,
+      handler: MediaSessionActionHandler | null,
+    ) => {
+      try {
+        session.setActionHandler(action, handler);
+      } catch (caughtError) {
+        console.info(
+          `Media session action "${action}" is unavailable.`,
+          caughtError,
+        );
+      }
+    };
+    const play = () => {
+      void player
+        .play()
+        .catch((caughtError: unknown) =>
+          setError(
+            caughtError instanceof Error
+              ? caughtError.message
+              : "Playback could not be started from the lock screen.",
+          ),
+        );
+    };
+    setAction("play", play);
+    setAction("pause", () => player.pause());
+    if (onNavigateAudioTrack) {
+      setAction("previoustrack", () => onNavigateAudioTrack(-1));
+      setAction("nexttrack", () => onNavigateAudioTrack(1));
+    }
+    setAction("seekbackward", (details) => {
+      const offset = details.seekOffset ?? preferences.doubleTapSeekSeconds;
+      if (Number.isFinite(player.duration)) {
+        player.currentTime = Math.max(0, player.currentTime - offset);
+      }
+    });
+    setAction("seekforward", (details) => {
+      const offset = details.seekOffset ?? preferences.doubleTapSeekSeconds;
+      if (Number.isFinite(player.duration)) {
+        player.currentTime = Math.min(
+          player.duration,
+          player.currentTime + offset,
+        );
+      }
+    });
+    setAction("seekto", (details) => {
+      if (details.seekTime !== undefined && Number.isFinite(player.duration)) {
+        player.currentTime = Math.max(
+          0,
+          Math.min(player.duration, details.seekTime),
+        );
+      }
+    });
+
+    return () => {
+      for (const action of [
+        "play",
+        "pause",
+        "previoustrack",
+        "nexttrack",
+        "seekbackward",
+        "seekforward",
+        "seekto",
+      ] as const) {
+        setAction(action, null);
+      }
+      session.playbackState = "none";
+      session.metadata = null;
+    };
+  }, [
+    isPlaying,
+    onNavigateAudioTrack,
+    preferences.doubleTapSeekSeconds,
+    source.creator,
+    source.element,
+    source.mediaInfo,
+    source.thumbnailUrl,
+    source.title,
+    isAndroid,
+  ]);
+
+  useEffect(() => {
+    if (boostEnabled && audioGainRef.current) {
+      audioGainRef.current.gain.value = preferences.audioBoostPercent / 100;
+    }
+  }, [boostEnabled, preferences.audioBoostPercent]);
+
+  useEffect(
+    () => () => {
+      if (
+        audioContextRef.current &&
+        audioContextRef.current.state !== "closed"
+      ) {
+        void audioContextRef.current.close();
+      }
+    },
+    [],
+  );
 
   return (
-    <div className="space-y-3">
+    <div
+      ref={playerRootRef}
+      onPointerDownCapture={(event) => {
+        if (
+          source.element === "video" &&
+          (event.target as HTMLElement).closest("[data-player-controls]")
+        ) {
+          revealControls();
+        }
+      }}
+      onPointerMoveCapture={(event) => {
+        if (
+          source.element === "video" &&
+          (event.target as HTMLElement).closest("[data-player-controls]")
+        ) {
+          revealControls();
+        }
+      }}
+      className={
+        source.element === "video"
+          ? "fixed inset-0 z-[100] flex h-[100dvh] min-h-0 w-full flex-col overflow-hidden bg-black text-white"
+          : "space-y-3"
+      }
+    >
       {source.element === "audio" ? (
-        <audio
-          ref={audioRef}
-          controls
-          preload="metadata"
-          aria-label={source.title}
-          onError={() => setError("This audio URL could not be played. Check the URL and stream availability.")}
-          className="w-full"
-        />
-      ) : (
-        <div className="overflow-hidden rounded-xl border border-border bg-black">
-          <video
-            ref={videoRef}
-            controls
-            playsInline
+        <div className="w-full max-w-3xl space-y-4 rounded-2xl border border-border bg-card/70 p-4 sm:p-6">
+          <audio
+            ref={audioRef}
+            controls={false}
+            loop={preferences.repeatMode === "one"}
             preload="metadata"
             aria-label={source.title}
-            onError={() => setError("This video URL could not be played. Check the URL and stream availability.")}
-            className="aspect-video max-h-[70vh] w-full"
+            onPlay={() => {
+              setIsPlaying(true);
+              syncNativePlayback(true, true);
+            }}
+            onLoadedMetadata={handleLoadedMetadata}
+            onTimeUpdate={handleTimeUpdate}
+            onPause={handlePause}
+            onVolumeChange={(event) => setVolume(event.currentTarget.volume)}
+            onEnded={() => {
+              setIsPlaying(false);
+              saveCurrentPosition(true);
+              if (isAndroid) {
+                void stopNativePlayback().catch((caughtError: unknown) => {
+                  console.error(
+                    "Could not stop Android background playback.",
+                    caughtError,
+                  );
+                });
+              }
+              onAudioEnded?.();
+            }}
+            onError={() =>
+              setError(getMediaPlaybackErrorMessage(audioRef.current?.error))
+            }
           />
+          <div className="flex items-center gap-3">
+            <AudioLines className="size-8 shrink-0 text-primary" />
+            <div className="min-w-0 flex-1">
+              <p className="truncate font-semibold">{source.title}</p>
+              <p className="text-sm text-muted-foreground">
+                {audioQueueIndex >= 0
+                  ? `Track ${audioQueueIndex + 1} of ${audioQueue.length}`
+                  : "Audio track"}
+              </p>
+            </div>
+            {source.playbackId && (
+              <Button
+                type="button"
+                variant="ghost"
+                size="icon"
+                aria-label={
+                  isFavorite
+                    ? `Remove ${source.title} from favorites`
+                    : `Add ${source.title} to favorites`
+                }
+                aria-pressed={isFavorite}
+                onClick={() => {
+                  if (source.playbackId) toggleFavorite(source.playbackId);
+                }}
+              >
+                <Heart
+                  className={isFavorite ? "fill-current text-rose-500" : ""}
+                />
+              </Button>
+            )}
+            <MediaPlayerActions
+              key={source.playbackId ?? source.url}
+              source={source}
+            />
+          </div>
+          {audioQueue.length > 0 && onSelectAudioTrack && (
+            <select
+              aria-label="Audio play queue"
+              value={source.playbackId ?? ""}
+              onChange={(event) => onSelectAudioTrack(event.target.value)}
+              className="h-10 w-full rounded-xl border border-border bg-background px-3 text-sm"
+            >
+              {audioQueue.map((item) => (
+                <option key={item.id} value={item.id}>
+                  {item.title} — {item.creator}
+                </option>
+              ))}
+            </select>
+          )}
+          <div className="flex items-center gap-2 text-xs text-muted-foreground">
+            <span className="w-10 text-right tabular-nums">
+              {formatTime(currentTime)}
+            </span>
+            <input
+              type="range"
+              min={0}
+              max={Math.max(duration, 0.1)}
+              step={0.1}
+              value={Math.min(currentTime, duration || currentTime)}
+              aria-label="Seek audio"
+              disabled={!duration}
+              onChange={handleSeekChange}
+              className="min-w-0 flex-1 accent-primary"
+            />
+            <span className="w-10 tabular-nums">{formatTime(duration)}</span>
+          </div>
+          <div className="flex flex-wrap items-center justify-between gap-2">
+            <div className="flex items-center gap-1">
+              <Button
+                type="button"
+                variant="ghost"
+                size="icon"
+                aria-label="Previous audio track"
+                disabled={
+                  !onNavigateAudioTrack ||
+                  audioQueueIndex < 0 ||
+                  (audioQueueIndex === 0 && preferences.repeatMode !== "all")
+                }
+                onClick={() => onNavigateAudioTrack?.(-1)}
+              >
+                <SkipBack />
+              </Button>
+              <Button
+                type="button"
+                variant="default"
+                size="icon"
+                aria-label={isPlaying ? "Pause audio" : "Play audio"}
+                onClick={togglePlayback}
+              >
+                {isPlaying ? <Pause /> : <Play />}
+              </Button>
+              <Button
+                type="button"
+                variant="ghost"
+                size="icon"
+                aria-label="Next audio track"
+                disabled={
+                  !onNavigateAudioTrack ||
+                  audioQueueIndex < 0 ||
+                  (audioQueueIndex >= audioQueue.length - 1 &&
+                    preferences.repeatMode !== "all" &&
+                    !preferences.shufflePlayback)
+                }
+                onClick={() => onNavigateAudioTrack?.(1)}
+              >
+                <SkipForward />
+              </Button>
+            </div>
+            <div className="flex items-center gap-1">
+              <Button
+                type="button"
+                variant="ghost"
+                size="icon"
+                aria-label={
+                  preferences.shufflePlayback
+                    ? "Turn shuffle off"
+                    : "Turn shuffle on"
+                }
+                aria-pressed={preferences.shufflePlayback}
+                onClick={() =>
+                  updatePreferences({
+                    shufflePlayback: !preferences.shufflePlayback,
+                  })
+                }
+              >
+                <Shuffle
+                  className={preferences.shufflePlayback ? "text-primary" : ""}
+                />
+              </Button>
+              <Button
+                type="button"
+                variant="ghost"
+                size="icon"
+                aria-label={`Repeat mode: ${preferences.repeatMode}`}
+                onClick={cycleRepeatMode}
+              >
+                {preferences.repeatMode === "one" ? (
+                  <Repeat1 className="text-primary" />
+                ) : (
+                  <Repeat
+                    className={
+                      preferences.repeatMode === "all" ? "text-primary" : ""
+                    }
+                  />
+                )}
+              </Button>
+            </div>
+          </div>
+          <div className="space-y-2 border-t border-border pt-3">
+            <div className="flex items-center justify-between gap-3">
+              <label htmlFor="audio-output-volume" className="text-sm">
+                Volume
+              </label>
+              <input
+                id="audio-output-volume"
+                type="range"
+                min={0}
+                max={1}
+                step={0.01}
+                value={volume}
+                aria-label="Audio volume"
+                onChange={handleVolumeChange}
+                className="w-36 accent-primary"
+              />
+            </div>
+            <div className="flex flex-wrap items-center justify-between gap-3">
+              <div>
+                <p className="text-sm">Audio boost</p>
+                <p className="text-xs text-muted-foreground">
+                  {boostEnabled
+                    ? `${preferences.audioBoostPercent}% gain`
+                    : "Optional processing; may be unavailable for some sources."}
+                </p>
+              </div>
+              <Button
+                type="button"
+                variant={boostEnabled ? "secondary" : "outline"}
+                size="sm"
+                disabled={preferences.audioBoostPercent <= 100}
+                onClick={() => void enableAudioBoost()}
+              >
+                {boostEnabled
+                  ? "Boost enabled"
+                  : preferences.audioBoostPercent > 100
+                    ? `Enable up to ${preferences.audioBoostPercent}%`
+                    : "Set boost in Settings"}
+              </Button>
+            </div>
+            <p className="text-xs text-muted-foreground">
+              Saved audio delay: {preferences.audioDelayMs} ms. A standalone
+              track has no separate video track to synchronize.
+            </p>
+            <p className="text-xs text-muted-foreground">
+              {supportsMediaSession
+                ? isAndroid
+                  ? "Android notification and lock-screen controls are available while audio plays."
+                  : "Lock-screen controls use Media Session. Background playback may still be limited by the device OS."
+                : "Lock-screen controls are unavailable in this browser. Background playback depends on device OS support."}
+            </p>
+          </div>
+          {favoriteError && (
+            <p role="alert" className="text-sm text-destructive">
+              {favoriteError}
+            </p>
+          )}
         </div>
+      ) : (
+        <>
+          <div
+            ref={stageRef}
+            className="absolute inset-0 overflow-hidden bg-black"
+            style={{ touchAction: "none" }}
+            onClick={handleStageClick}
+            onPointerDown={handlePointerDown}
+            onPointerMove={handlePointerMove}
+            onPointerUp={handlePointerEnd}
+            onPointerCancel={handlePointerEnd}
+          >
+            <video
+              ref={videoRef}
+              controls={false}
+              autoPlay
+              loop={preferences.repeatMode === "one"}
+              playsInline
+              preload="metadata"
+              poster={source.thumbnailUrl || framePoster || undefined}
+              aria-label={source.title}
+              onPlay={() => {
+                setIsPlaying(true);
+                revealControls();
+              }}
+              onPause={handlePause}
+              onCanPlay={handleVideoCanPlay}
+              onLoadedData={captureVideoPoster}
+              onLoadedMetadata={handleLoadedMetadata}
+              onTimeUpdate={handleTimeUpdate}
+              onVolumeChange={(event) => setVolume(event.currentTarget.volume)}
+              onEnded={() => {
+                setIsPlaying(false);
+                saveCurrentPosition(true);
+              }}
+              onError={() =>
+                setError(getMediaPlaybackErrorMessage(videoRef.current?.error))
+              }
+              className="absolute inset-0 h-full w-full"
+              style={{
+                objectFit:
+                  aspect === "fill"
+                    ? "cover"
+                    : aspect === "original"
+                      ? "none"
+                      : "contain",
+                transform: `scale(${zoom})`,
+                filter: `brightness(${brightness})`,
+              }}
+            />
+            {gestureFeedback && (
+              <div className="pointer-events-none absolute inset-0 z-10 grid place-items-center">
+                <span className="rounded-full bg-black/70 px-4 py-2 text-sm font-medium text-white">
+                  {gestureFeedback}
+                </span>
+              </div>
+            )}
+            {!controlsLocked ? (
+              <>
+                <div
+                  data-player-controls
+                  className={`absolute inset-x-0 top-0 z-20 flex items-start justify-between gap-2 bg-gradient-to-b from-black/80 via-black/45 to-transparent px-3 pt-[max(env(safe-area-inset-top),0.75rem)] pb-8 transition-opacity ${
+                    controlsVisible
+                      ? "opacity-100"
+                      : "pointer-events-none opacity-0"
+                  }`}
+                >
+                  <div className="flex min-w-0 items-center gap-2">
+                    {onClosePlayer && (
+                      <Button
+                        type="button"
+                        variant="ghost"
+                        size="icon-sm"
+                        aria-label="Close video player"
+                        onClick={onClosePlayer}
+                        className="shrink-0 rounded-full bg-black/45 text-white backdrop-blur-md hover:bg-white/20 hover:text-white"
+                      >
+                        <ChevronDown />
+                      </Button>
+                    )}
+                    <div className="relative">
+                      <Button
+                        type="button"
+                        variant="ghost"
+                        size="sm"
+                        aria-label={`Video display mode: ${aspect === "fit" ? "Fit screen" : aspect === "fill" ? "Full screen" : "Original size"}`}
+                        aria-expanded={aspectMenuOpen}
+                        onClick={() => {
+                          setAspectMenuOpen((open) => !open);
+                          setVideoListOpen(false);
+                          revealControls();
+                        }}
+                        className="max-w-36 gap-1 rounded-full border border-white/15 bg-black/45 text-white backdrop-blur-md hover:bg-white/20 hover:text-white"
+                      >
+                        <span className="truncate">
+                          {aspect === "fit"
+                            ? "Fit screen"
+                            : aspect === "fill"
+                              ? "Full screen"
+                              : "Original size"}
+                        </span>
+                        <ChevronDown className="size-3.5 shrink-0" />
+                      </Button>
+                      {aspectMenuOpen && (
+                        <div
+                          role="menu"
+                          aria-label="Video display mode"
+                          className="absolute top-11 left-0 z-30 min-w-44 rounded-xl border border-white/10 bg-background/95 p-1 text-foreground shadow-xl backdrop-blur-xl"
+                        >
+                          {(
+                            [
+                              ["fit", "Fit screen"],
+                              ["fill", "Full screen"],
+                              ["original", "Original size"],
+                            ] as const
+                          ).map(([value, label]) => (
+                            <button
+                              key={value}
+                              type="button"
+                              role="menuitemradio"
+                              aria-checked={aspect === value}
+                              onClick={() => {
+                                setAspect(value);
+                                setAspectMenuOpen(false);
+                                revealControls();
+                              }}
+                              className="flex w-full items-center justify-between gap-4 rounded-lg px-3 py-2.5 text-left text-sm hover:bg-muted"
+                            >
+                              {label}
+                              {aspect === value && (
+                                <Check className="size-4 text-primary" />
+                              )}
+                            </button>
+                          ))}
+                        </div>
+                      )}
+                    </div>
+                    {videoQueue.length > 0 && onSelectVideoTrack && (
+                      <div className="relative min-w-0">
+                        <Button
+                          type="button"
+                          variant="ghost"
+                          size="sm"
+                          aria-label="Open video list"
+                          aria-expanded={videoListOpen}
+                          onClick={() => {
+                            setVideoListOpen((open) => !open);
+                            setAspectMenuOpen(false);
+                            revealControls();
+                          }}
+                          className="max-w-44 gap-1 rounded-full border border-white/15 bg-black/45 text-white backdrop-blur-md hover:bg-white/20 hover:text-white"
+                        >
+                          <ListVideo className="size-4 shrink-0" />
+                          <span className="truncate">
+                            {source.title || "Videos"}
+                          </span>
+                          <ChevronDown className="size-3.5 shrink-0" />
+                        </Button>
+                        {videoListOpen && (
+                          <div
+                            role="menu"
+                            aria-label="Video list"
+                            className="absolute top-11 left-0 z-30 max-h-[55dvh] w-[min(22rem,calc(100vw-2rem))] overflow-y-auto rounded-xl border border-white/10 bg-background/95 p-1 text-foreground shadow-xl backdrop-blur-xl"
+                          >
+                            {videoQueue.map((item) => (
+                              <button
+                                key={item.id}
+                                type="button"
+                                role="menuitemradio"
+                                aria-checked={item.id === source.playbackId}
+                                onClick={() => {
+                                  onSelectVideoTrack(item.id);
+                                  setVideoListOpen(false);
+                                  revealControls();
+                                }}
+                                className="flex w-full items-center gap-3 rounded-lg px-2 py-2 text-left hover:bg-muted"
+                              >
+                                <span className="grid size-12 shrink-0 place-items-center overflow-hidden rounded-md bg-muted">
+                                  {item.thumbnailUrl ? (
+                                    <img
+                                      src={item.thumbnailUrl}
+                                      alt=""
+                                      className="size-full object-cover"
+                                    />
+                                  ) : (
+                                    <ListVideo className="size-5 text-muted-foreground" />
+                                  )}
+                                </span>
+                                <span className="min-w-0 flex-1 truncate text-sm">
+                                  {item.title}
+                                </span>
+                                {item.id === source.playbackId && (
+                                  <Check className="size-4 shrink-0 text-primary" />
+                                )}
+                              </button>
+                            ))}
+                          </div>
+                        )}
+                      </div>
+                    )}
+                  </div>
+                  <div className="flex shrink-0 items-center gap-1 rounded-full border border-white/10 bg-black/45 p-1 text-white shadow-lg backdrop-blur-md">
+                    {videoQueueIndex >= 0 && (
+                      <Button
+                        type="button"
+                        variant="ghost"
+                        size="icon-sm"
+                        aria-label={
+                          nextVideoItem
+                            ? `Play next video: ${nextVideoItem.title}`
+                            : "No next video"
+                        }
+                        disabled={
+                          !onNavigateVideoTrack ||
+                          (videoQueueIndex >= videoQueue.length - 1 &&
+                            preferences.repeatMode !== "all" &&
+                            !preferences.shufflePlayback)
+                        }
+                        onClick={() => onNavigateVideoTrack?.(1)}
+                        className="text-white hover:bg-white/20 hover:text-white"
+                      >
+                        <SkipForward />
+                      </Button>
+                    )}
+                    <MediaPlayerActions
+                      key={source.playbackId ?? source.url}
+                      source={source}
+                      onPlayAsAudio={onPlayAsAudio}
+                    />
+                    <Button
+                      type="button"
+                      variant="ghost"
+                      size="icon-sm"
+                      aria-label={
+                        orientationLocked
+                          ? "Unlock screen orientation"
+                          : "Rotate screen and lock landscape"
+                      }
+                      title="Landscape lock follows the device sensor where supported."
+                      onClick={() => void handleOrientationLock()}
+                      className="text-white hover:bg-white/20 hover:text-white"
+                    >
+                      <RotateCw />
+                    </Button>
+                    <Button
+                      type="button"
+                      variant="ghost"
+                      size="icon-sm"
+                      aria-label={
+                        isFullscreen ? "Exit fullscreen" : "Enter fullscreen"
+                      }
+                      onClick={() => void handleFullscreen()}
+                      className="text-white hover:bg-white/20 hover:text-white"
+                    >
+                      {isFullscreen ? <Minimize /> : <Maximize />}
+                    </Button>
+                  </div>
+                </div>
+                {transitionTitle && (
+                  <div className="pointer-events-none absolute inset-x-4 top-1/2 z-20 -translate-y-1/2 text-center">
+                    <span className="rounded-full border border-white/10 bg-black/65 px-4 py-2 text-sm font-medium text-white shadow-lg backdrop-blur-md">
+                      Now playing: {transitionTitle}
+                    </span>
+                  </div>
+                )}
+              </>
+            ) : (
+              <div data-player-controls className="absolute top-3 right-3 z-30">
+                <Button
+                  type="button"
+                  variant="secondary"
+                  size="icon"
+                  aria-label="Unlock video controls"
+                  onClick={() => {
+                    setControlsLocked(false);
+                    revealControls();
+                  }}
+                >
+                  <Unlock />
+                </Button>
+              </div>
+            )}
+          </div>
+          {!controlsLocked && (
+            <section
+              data-player-controls
+              className={`absolute inset-x-0 bottom-0 z-20 space-y-3 bg-gradient-to-t from-black/90 via-black/65 to-transparent px-4 pt-12 pb-[max(env(safe-area-inset-bottom),0.75rem)] text-white transition-opacity sm:px-7 ${
+                controlsVisible
+                  ? "opacity-100"
+                  : "pointer-events-none opacity-0"
+              }`}
+            >
+              <div className="min-w-0">
+                <h2 className="truncate text-lg font-bold sm:text-xl">
+                  {source.title}
+                </h2>
+                <p className="mt-0.5 truncate text-sm text-white/65">
+                  {source.creator || "Video"}
+                </p>
+              </div>
+
+              <div className="flex items-center gap-3 text-xs text-white/75">
+                <span className="w-10 shrink-0 tabular-nums">
+                  {formatTime(currentTime)}
+                </span>
+                <input
+                  type="range"
+                  min={0}
+                  max={Math.max(duration, 0.1)}
+                  step={0.1}
+                  value={Math.min(currentTime, duration || currentTime)}
+                  aria-label="Seek video"
+                  disabled={!duration}
+                  onChange={handleSeekChange}
+                  className="min-w-0 flex-1 accent-primary"
+                />
+                <span className="w-10 shrink-0 text-right tabular-nums">
+                  {formatTime(duration)}
+                </span>
+              </div>
+
+              <div className="flex items-center justify-between gap-1 rounded-2xl border border-white/10 bg-black/35 px-2 py-1 shadow-xl backdrop-blur-md">
+                <Button
+                  type="button"
+                  variant="ghost"
+                  size="icon"
+                  aria-label={
+                    preferences.shufflePlayback
+                      ? "Turn shuffle off"
+                      : "Turn shuffle on"
+                  }
+                  aria-pressed={preferences.shufflePlayback}
+                  onClick={() =>
+                    updatePreferences({
+                      shufflePlayback: !preferences.shufflePlayback,
+                    })
+                  }
+                  className="text-white hover:bg-white/10 hover:text-white"
+                >
+                  <Shuffle
+                    className={
+                      preferences.shufflePlayback ? "text-primary" : ""
+                    }
+                  />
+                </Button>
+                <Button
+                  type="button"
+                  variant="ghost"
+                  size="icon"
+                  aria-label="Previous video"
+                  disabled={!onNavigateVideoTrack || videoQueueIndex <= 0}
+                  onClick={() => onNavigateVideoTrack?.(-1)}
+                  className="text-white hover:bg-white/10 hover:text-white"
+                >
+                  <SkipBack className="size-6" />
+                </Button>
+                <Button
+                  type="button"
+                  variant="default"
+                  size="icon-lg"
+                  aria-label={isPlaying ? "Pause video" : "Play video"}
+                  onClick={togglePlayback}
+                  className="size-14 rounded-full bg-primary text-primary-foreground shadow-lg hover:bg-primary/90"
+                >
+                  {isPlaying ? (
+                    <Pause className="size-7 fill-current" />
+                  ) : (
+                    <Play className="size-7 fill-current" />
+                  )}
+                </Button>
+                <Button
+                  type="button"
+                  variant="ghost"
+                  size="icon"
+                  aria-label="Next video"
+                  disabled={
+                    !onNavigateVideoTrack ||
+                    (videoQueueIndex >= videoQueue.length - 1 &&
+                      preferences.repeatMode !== "all" &&
+                      !preferences.shufflePlayback)
+                  }
+                  onClick={() => onNavigateVideoTrack?.(1)}
+                  className="text-white hover:bg-white/10 hover:text-white"
+                >
+                  <SkipForward className="size-6" />
+                </Button>
+                <Button
+                  type="button"
+                  variant="ghost"
+                  size="icon"
+                  aria-label={`Repeat mode: ${preferences.repeatMode}`}
+                  onClick={cycleRepeatMode}
+                  className="text-white hover:bg-white/10 hover:text-white"
+                >
+                  {preferences.repeatMode === "one" ? (
+                    <Repeat1 className="text-primary" />
+                  ) : (
+                    <Repeat
+                      className={
+                        preferences.repeatMode === "all" ? "text-primary" : ""
+                      }
+                    />
+                  )}
+                </Button>
+              </div>
+
+              <div className="flex items-center justify-between gap-2 rounded-xl border border-white/10 bg-black/30 px-2 py-1 backdrop-blur-md">
+                <div className="flex items-center gap-1">
+                  <Button
+                    type="button"
+                    variant="ghost"
+                    size="icon-sm"
+                    aria-label={`Seek backward ${preferences.doubleTapSeekSeconds} seconds`}
+                    onClick={() => seekBy(-preferences.doubleTapSeekSeconds)}
+                    className="text-white hover:bg-white/10 hover:text-white"
+                  >
+                    <RotateCcw />
+                  </Button>
+                  <Button
+                    type="button"
+                    variant="ghost"
+                    size="icon-sm"
+                    aria-label={`Seek forward ${preferences.doubleTapSeekSeconds} seconds`}
+                    onClick={() => seekBy(preferences.doubleTapSeekSeconds)}
+                    className="text-white hover:bg-white/10 hover:text-white"
+                  >
+                    <RotateCw />
+                  </Button>
+                </div>
+                <div className="flex min-w-0 items-center gap-2">
+                  {volume > 0 ? (
+                    <Volume2 className="size-4 shrink-0" />
+                  ) : (
+                    <VolumeX className="size-4 shrink-0" />
+                  )}
+                  <input
+                    type="range"
+                    min={0}
+                    max={1}
+                    step={0.01}
+                    value={volume}
+                    aria-label="Video volume"
+                    onChange={handleVolumeChange}
+                    className="w-20 accent-primary sm:w-28"
+                  />
+                  <Button
+                    type="button"
+                    variant="ghost"
+                    size="icon-sm"
+                    aria-label="Reset video zoom"
+                    onClick={() => setZoom(1)}
+                    className="text-white hover:bg-white/10 hover:text-white"
+                  >
+                    <span className="text-xs">{Math.round(zoom * 100)}%</span>
+                  </Button>
+                  <Button
+                    type="button"
+                    variant="ghost"
+                    size="icon-sm"
+                    aria-label="Lock video controls"
+                    aria-pressed={controlsLocked}
+                    onClick={() => setControlsLocked(true)}
+                    className="text-white hover:bg-white/10 hover:text-white"
+                  >
+                    <Lock />
+                  </Button>
+                </div>
+              </div>
+            </section>
+          )}
+        </>
       )}
       {source.element === "audio" && (
-        <p className="text-sm text-muted-foreground">
+        <p className="sr-only">
           This link appears to be audio; use the player controls to listen.
         </p>
       )}
       {error && (
-        <p role="alert" className="rounded-lg border border-destructive/40 bg-destructive/10 px-3 py-2 text-sm text-destructive">
+        <p
+          role="alert"
+          className="rounded-lg border border-destructive/40 bg-destructive/10 px-3 py-2 text-sm text-destructive"
+        >
           {error}
         </p>
       )}

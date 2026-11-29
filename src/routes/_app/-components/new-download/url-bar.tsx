@@ -1,4 +1,5 @@
 import { useCallback, useEffect, useRef, useState } from "react";
+import { Capacitor } from "@capacitor/core";
 import { motion } from "motion/react";
 import { AlertCircle, CheckCircle2, ClipboardPaste, Link2, ScanSearch, X } from "lucide-react";
 import { toast } from "sonner";
@@ -16,12 +17,43 @@ type UrlBarProps = {
   onAnalyze: (url: string) => void;
   onClear: () => void;
   analyzing: boolean;
+  hasSharedUrl?: boolean;
 };
 
+const LAST_AUTO_PASTED_URL_KEY = "mediadock:last-auto-pasted-url";
+
+function canAutoDetectClipboard() {
+  return Capacitor.getPlatform() !== "android";
+}
+
+function getLastAutoPastedUrl() {
+  try {
+    return window.sessionStorage.getItem(LAST_AUTO_PASTED_URL_KEY);
+  } catch {
+    return null;
+  }
+}
+
+function rememberAutoPastedUrl(url: string) {
+  try {
+    window.sessionStorage.setItem(LAST_AUTO_PASTED_URL_KEY, url);
+  } catch {
+    // Session storage is optional; the component ref still prevents duplicate focus events.
+  }
+}
+
 /** The large link field with paste, clear, analyze and live validation. */
-export default function UrlBar({ url, onUrlChange, onAnalyze, onClear, analyzing }: UrlBarProps) {
+export default function UrlBar({
+  url,
+  onUrlChange,
+  onAnalyze,
+  onClear,
+  analyzing,
+  hasSharedUrl = false,
+}: UrlBarProps) {
   const [touched, setTouched] = useState(false);
   const lastDetectedUrl = useRef<string | null>(null);
+  const receivedSharedUrl = useRef(false);
   const inputRef = useRef<HTMLInputElement>(null);
   const validation = getServices().media.validateUrl(url);
   const showError = touched && !validation.valid && url.trim().length > 0;
@@ -33,20 +65,38 @@ export default function UrlBar({ url, onUrlChange, onAnalyze, onClear, analyzing
     onAnalyze(value);
   }, [onAnalyze]);
 
+  useEffect(() => {
+    if (hasSharedUrl) receivedSharedUrl.current = true;
+  }, [hasSharedUrl]);
+
   const detectFromClipboard = useCallback(async () => {
-    if (analyzing || typeof window === "undefined") return;
+    if (
+      !canAutoDetectClipboard() ||
+      hasSharedUrl ||
+      receivedSharedUrl.current ||
+      analyzing ||
+      typeof window === "undefined"
+    ) return;
 
     try {
       const detected = await getServices().clipboard.readSupportedUrl();
-      if (!detected || detected === lastDetectedUrl.current || detected === url) return;
+      if (
+        hasSharedUrl ||
+        receivedSharedUrl.current ||
+        !detected ||
+        detected === lastDetectedUrl.current ||
+        detected === getLastAutoPastedUrl() ||
+        detected === url
+      ) return;
       lastDetectedUrl.current = detected;
+      rememberAutoPastedUrl(detected);
       onUrlChange(detected);
       toast.info("Clipboard URL detected", { description: "Analyzing the media link…" });
       submit(detected);
     } catch {
       // Graceful fallback: unsupported or blocked clipboard access should not disrupt the workflow.
     }
-  }, [analyzing, onUrlChange, submit, url]);
+  }, [analyzing, hasSharedUrl, onUrlChange, submit, url]);
 
   const paste = async () => {
     try {
@@ -73,6 +123,12 @@ export default function UrlBar({ url, onUrlChange, onAnalyze, onClear, analyzing
   };
 
   useEffect(() => {
+    if (
+      !canAutoDetectClipboard() ||
+      hasSharedUrl ||
+      receivedSharedUrl.current
+    ) return undefined;
+
     const initialDetection = window.setTimeout(() => {
       void detectFromClipboard();
     }, 0);
@@ -93,7 +149,7 @@ export default function UrlBar({ url, onUrlChange, onAnalyze, onClear, analyzing
       window.removeEventListener("focus", handleFocus);
       document.removeEventListener("visibilitychange", handleVisibility);
     };
-  }, [detectFromClipboard]);
+  }, [hasSharedUrl, detectFromClipboard]);
 
   return (
     <form

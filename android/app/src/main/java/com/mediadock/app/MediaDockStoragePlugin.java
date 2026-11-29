@@ -1,6 +1,11 @@
 package com.mediadock.app;
 
 import android.Manifest;
+import android.app.Activity;
+import android.app.Notification;
+import android.app.NotificationChannel;
+import android.app.NotificationManager;
+import android.app.PendingIntent;
 import android.content.ClipData;
 import android.content.ClipboardManager;
 import android.content.ContentResolver;
@@ -8,9 +13,12 @@ import android.content.ContentValues;
 import android.content.ContentUris;
 import android.content.Context;
 import android.content.Intent;
+import android.content.pm.PackageManager;
+import android.content.SharedPreferences;
 import android.database.Cursor;
 import android.graphics.Bitmap;
 import android.graphics.BitmapFactory;
+import android.media.MediaScannerConnection;
 import android.net.Uri;
 import android.os.Build;
 import android.os.Bundle;
@@ -20,6 +28,11 @@ import android.util.Base64;
 import android.util.Log;
 import android.util.Size;
 import android.webkit.MimeTypeMap;
+
+import androidx.activity.result.ActivityResult;
+import androidx.activity.result.ActivityResultLauncher;
+import androidx.activity.result.IntentSenderRequest;
+import androidx.activity.result.contract.ActivityResultContracts;
 
 import com.getcapacitor.JSArray;
 import com.getcapacitor.JSObject;
@@ -36,12 +49,14 @@ import java.io.File;
 import java.io.FileOutputStream;
 import java.io.InputStream;
 import java.io.OutputStream;
+import java.io.IOException;
 import java.net.HttpURLConnection;
 import java.net.URL;
 import java.util.ArrayList;
 import java.util.Collections;
 import java.util.Comparator;
 import java.util.List;
+import java.util.regex.Pattern;
 import java.util.concurrent.ExecutorService;
 import java.util.concurrent.Executors;
 
@@ -67,13 +82,29 @@ import java.util.concurrent.Executors;
         @Permission(
             alias = "selectedVideo",
             strings = { Manifest.permission.READ_MEDIA_VISUAL_USER_SELECTED }
+        ),
+        @Permission(
+            alias = "postNotifications",
+            strings = { Manifest.permission.POST_NOTIFICATIONS }
         )
     }
 )
 public class MediaDockStoragePlugin extends Plugin {
     private static final String TAG = "MediaDockStorage";
+    private static final Pattern MEDIA_ID_PATTERN = Pattern.compile("^(audio|video):(\\d+)$");
     private final ExecutorService ioExecutor = Executors.newSingleThreadExecutor();
     private boolean initialSharedTextConsumed;
+    private ActivityResultLauncher<IntentSenderRequest> mediaActionLauncher;
+    private PluginCall pendingMediaActionCall;
+    private DeviceMediaAction pendingMediaAction;
+
+    @Override
+    public void load() {
+        mediaActionLauncher = getBridge().registerForActivityResult(
+            new ActivityResultContracts.StartIntentSenderForResult(),
+            this::handleMediaActionApproval
+        );
+    }
 
     @PluginMethod
     public void readClipboardText(PluginCall call) {
@@ -165,6 +196,50 @@ public class MediaDockStoragePlugin extends Plugin {
             call,
             "deviceMediaPermissionResult"
         );
+    }
+
+    @PluginMethod
+    public void checkDeviceMediaPermissions(PluginCall call) {
+        resolveDeviceMediaAccess(call);
+    }
+
+    @PluginMethod
+    public void requestDownloadNotificationPermission(PluginCall call) {
+        if (Build.VERSION.SDK_INT < Build.VERSION_CODES.TIRAMISU
+            || getPermissionState("postNotifications") == PermissionState.GRANTED) {
+            resolveNotificationPermission(call);
+            return;
+        }
+
+        SharedPreferences preferences = getContext().getSharedPreferences(
+            TAG,
+            Context.MODE_PRIVATE
+        );
+        if (preferences.getBoolean("notification_permission_requested", false)) {
+            resolveNotificationPermission(call);
+            return;
+        }
+        preferences.edit().putBoolean("notification_permission_requested", true).apply();
+        requestPermissionForAlias(
+            "postNotifications",
+            call,
+            "downloadNotificationPermissionResult"
+        );
+    }
+
+    @PermissionCallback
+    private void downloadNotificationPermissionResult(PluginCall call) {
+        resolveNotificationPermission(call);
+    }
+
+    private void resolveNotificationPermission(PluginCall call) {
+        JSObject result = new JSObject();
+        result.put(
+            "granted",
+            Build.VERSION.SDK_INT < Build.VERSION_CODES.TIRAMISU
+                || getPermissionState("postNotifications") == PermissionState.GRANTED
+        );
+        call.resolve(result);
     }
 
     @PermissionCallback
@@ -269,6 +344,508 @@ public class MediaDockStoragePlugin extends Plugin {
         });
     }
 
+    @PluginMethod
+    public void shareDeviceMedia(PluginCall call) {
+        Uri mediaUri;
+        try {
+            mediaUri = deviceMediaUri(call.getString("mediaId"));
+        } catch (IllegalArgumentException error) {
+            call.reject(error.getMessage());
+            return;
+        }
+
+        String mimeType = getContext().getContentResolver().getType(mediaUri);
+        Intent shareIntent = new Intent(Intent.ACTION_SEND);
+        shareIntent.setType(mimeType == null ? "*/*" : mimeType);
+        shareIntent.putExtra(Intent.EXTRA_STREAM, mediaUri);
+        shareIntent.setClipData(ClipData.newUri(
+            getContext().getContentResolver(),
+            "MediaDock media",
+            mediaUri
+        ));
+        shareIntent.addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION);
+        try {
+            getActivity().startActivity(Intent.createChooser(shareIntent, "Share media"));
+            call.resolve();
+        } catch (Exception error) {
+            call.reject("Android could not open the media sharing options.", error);
+        }
+    }
+
+    @PluginMethod
+    public void deleteDeviceMedia(PluginCall call) {
+        submitDeviceMediaAction(
+            call,
+            new DeviceMediaAction(
+                "delete",
+                call.getString("mediaId"),
+                null,
+                null
+            )
+        );
+    }
+
+    @PluginMethod
+    public void renameDeviceMedia(PluginCall call) {
+        String filename = call.getString("filename");
+        try {
+            validateMediaFilename(filename);
+        } catch (IllegalArgumentException error) {
+            call.reject(error.getMessage());
+            return;
+        }
+        submitDeviceMediaAction(
+            call,
+            new DeviceMediaAction(
+                "rename",
+                call.getString("mediaId"),
+                filename,
+                null
+            )
+        );
+    }
+
+    @PluginMethod
+    public void moveDeviceMedia(PluginCall call) {
+        String relativePath = call.getString("relativePath");
+        try {
+            validateMediaRelativePath(relativePath);
+        } catch (IllegalArgumentException error) {
+            call.reject(error.getMessage());
+            return;
+        }
+        submitDeviceMediaAction(
+            call,
+            new DeviceMediaAction(
+                "move",
+                call.getString("mediaId"),
+                null,
+                relativePath
+            )
+        );
+    }
+
+    @PluginMethod
+    public void copyDeviceMedia(PluginCall call) {
+        String filename = call.getString("filename");
+        String relativePath = call.getString("relativePath");
+        try {
+            validateMediaFilename(filename);
+            validateMediaRelativePath(relativePath);
+        } catch (IllegalArgumentException error) {
+            call.reject(error.getMessage());
+            return;
+        }
+        submitDeviceMediaAction(
+            call,
+            new DeviceMediaAction(
+                "copy",
+                call.getString("mediaId"),
+                filename,
+                relativePath
+            )
+        );
+    }
+
+    private void submitDeviceMediaAction(PluginCall call, DeviceMediaAction action) {
+        try {
+            deviceMediaUri(action.mediaId);
+        } catch (IllegalArgumentException error) {
+            call.reject(error.getMessage());
+            return;
+        }
+        ioExecutor.execute(() -> executeDeviceMediaAction(call, action));
+    }
+
+    private void executeDeviceMediaAction(PluginCall call, DeviceMediaAction action) {
+        try {
+            Uri source = deviceMediaUri(action.mediaId);
+            ContentResolver resolver = getContext().getContentResolver();
+            JSObject result = new JSObject();
+            switch (action.operation) {
+                case "delete": {
+                    int deleted = resolver.delete(source, null, null);
+                    if (deleted == 0 && mediaUriExists(source)) {
+                        requestMediaActionApproval(call, action, null);
+                        return;
+                    }
+                    result.put("deleted", true);
+                    break;
+                }
+                case "rename": {
+                    if (Build.VERSION.SDK_INT < Build.VERSION_CODES.Q) {
+                        File sourceFile = legacyMediaFile(source);
+                        File renamedFile = new File(sourceFile.getParentFile(), action.filename);
+                        if (!sourceFile.renameTo(renamedFile)) {
+                            throw new IOException("Android could not rename this media file.");
+                        }
+                        scanMediaFile(renamedFile);
+                        result.put("updated", true);
+                        break;
+                    }
+                    ContentValues values = new ContentValues();
+                    values.put(MediaStore.MediaColumns.DISPLAY_NAME, action.filename);
+                    int updated = resolver.update(source, values, null, null);
+                    if (updated == 0 && mediaUriExists(source)) {
+                        requestMediaActionApproval(call, action, null);
+                        return;
+                    }
+                    if (updated == 0) {
+                        throw new java.io.FileNotFoundException(
+                            "This media file is no longer available."
+                        );
+                    }
+                    result.put("updated", true);
+                    break;
+                }
+                case "move": {
+                    if (Build.VERSION.SDK_INT < Build.VERSION_CODES.Q) {
+                        File sourceFile = legacyMediaFile(source);
+                        File destinationDirectory =
+                            Environment.getExternalStoragePublicDirectory(action.relativePath);
+                        if (!destinationDirectory.exists() && !destinationDirectory.mkdirs()) {
+                            throw new IOException("Android could not create the destination folder.");
+                        }
+                        File movedFile = new File(
+                            destinationDirectory,
+                            sourceFile.getName()
+                        );
+                        if (movedFile.exists() || !sourceFile.renameTo(movedFile)) {
+                            throw new IOException("Android could not move this media file.");
+                        }
+                        scanMediaFile(movedFile);
+                        result.put("updated", true);
+                        break;
+                    }
+                    ContentValues values = new ContentValues();
+                    values.put(
+                        MediaStore.MediaColumns.RELATIVE_PATH,
+                        ensureTrailingSlash(action.relativePath)
+                    );
+                    int updated = resolver.update(source, values, null, null);
+                    if (updated == 0 && mediaUriExists(source)) {
+                        requestMediaActionApproval(call, action, null);
+                        return;
+                    }
+                    if (updated == 0) {
+                        throw new java.io.FileNotFoundException(
+                            "This media file is no longer available."
+                        );
+                    }
+                    result.put("updated", true);
+                    break;
+                }
+                case "copy":
+                    copyDeviceMediaFile(source, action);
+                    result.put("copied", true);
+                    break;
+                default:
+                    throw new IllegalArgumentException("Unsupported device media action.");
+            }
+            call.resolve(result);
+        } catch (SecurityException error) {
+            requestMediaActionApproval(call, action, error);
+        } catch (Exception error) {
+            String message = error.getMessage();
+            call.reject(
+                message == null ? "Could not update this device media file." : message,
+                error
+            );
+        }
+    }
+
+    private void requestMediaActionApproval(
+        PluginCall call,
+        DeviceMediaAction action,
+        SecurityException securityError
+    ) {
+        if (Build.VERSION.SDK_INT < Build.VERSION_CODES.Q) {
+            call.reject("Android did not allow MediaDock to change this file.");
+            return;
+        }
+
+        try {
+            android.content.IntentSender intentSender = null;
+            if (securityError instanceof android.app.RecoverableSecurityException) {
+                intentSender = ((android.app.RecoverableSecurityException) securityError)
+                    .getUserAction()
+                    .getActionIntent()
+                    .getIntentSender();
+            } else if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.R) {
+                Uri mediaUri = deviceMediaUri(action.mediaId);
+                PendingIntent permission = "delete".equals(action.operation)
+                    ? MediaStore.createDeleteRequest(
+                        getContext().getContentResolver(),
+                        Collections.singletonList(mediaUri)
+                    )
+                    : MediaStore.createWriteRequest(
+                        getContext().getContentResolver(),
+                        Collections.singletonList(mediaUri)
+                    );
+                intentSender = permission.getIntentSender();
+            }
+
+            if (intentSender == null || mediaActionLauncher == null) {
+                call.reject(
+                    "Android requires permission to change this file. Allow the request and try again."
+                );
+                return;
+            }
+            final android.content.IntentSender approvalIntent = intentSender;
+            getActivity().runOnUiThread(() -> {
+                pendingMediaActionCall = call;
+                pendingMediaAction = action;
+                saveCall(call);
+                mediaActionLauncher.launch(
+                    new IntentSenderRequest.Builder(approvalIntent).build()
+                );
+            });
+        } catch (Exception error) {
+            call.reject("Could not request Android permission to change this file.", error);
+        }
+    }
+
+    private void handleMediaActionApproval(ActivityResult result) {
+        PluginCall call = pendingMediaActionCall;
+        DeviceMediaAction action = pendingMediaAction;
+        pendingMediaActionCall = null;
+        pendingMediaAction = null;
+        if (call == null || action == null) return;
+        if (result.getResultCode() != Activity.RESULT_OK) {
+            call.reject("Permission to change the media file was not granted.");
+            return;
+        }
+        ioExecutor.execute(() -> executeDeviceMediaAction(call, action));
+    }
+
+    private boolean mediaUriExists(Uri mediaUri) throws Exception {
+        try (Cursor cursor = getContext().getContentResolver().query(
+            mediaUri,
+            new String[] { MediaStore.MediaColumns._ID },
+            null,
+            null,
+            null
+        )) {
+            return cursor != null && cursor.moveToFirst();
+        }
+    }
+
+    private void copyDeviceMediaFile(Uri source, DeviceMediaAction action)
+        throws Exception {
+        ContentResolver resolver = getContext().getContentResolver();
+        String mimeType = resolver.getType(source);
+        String filename = uniqueCopyFilename(
+            action.filename,
+            action.relativePath,
+            action.mediaId.startsWith("video:")
+                ? MediaStore.Video.Media.EXTERNAL_CONTENT_URI
+                : MediaStore.Audio.Media.EXTERNAL_CONTENT_URI
+        );
+        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.Q) {
+            Uri collection = action.mediaId.startsWith("video:")
+                ? MediaStore.Video.Media.EXTERNAL_CONTENT_URI
+                : MediaStore.Audio.Media.EXTERNAL_CONTENT_URI;
+            ContentValues values = new ContentValues();
+            values.put(MediaStore.MediaColumns.DISPLAY_NAME, filename);
+            values.put(MediaStore.MediaColumns.MIME_TYPE, mimeType);
+            values.put(
+                MediaStore.MediaColumns.RELATIVE_PATH,
+                ensureTrailingSlash(action.relativePath)
+            );
+            values.put(MediaStore.MediaColumns.IS_PENDING, 1);
+            Uri destination = resolver.insert(collection, values);
+            if (destination == null) {
+                throw new IOException("Android could not create the copied media file.");
+            }
+            try {
+                copyMediaStream(source, destination);
+                ContentValues ready = new ContentValues();
+                ready.put(MediaStore.MediaColumns.IS_PENDING, 0);
+                resolver.update(destination, ready, null, null);
+            } catch (Exception error) {
+                resolver.delete(destination, null, null);
+                throw error;
+            }
+            return;
+        }
+
+        File directory = Environment.getExternalStoragePublicDirectory(
+            action.relativePath
+        );
+        if (!directory.exists() && !directory.mkdirs()) {
+            throw new IOException("Android could not create the destination folder.");
+        }
+        File destination = new File(directory, filename);
+        try (InputStream input = resolver.openInputStream(source);
+             OutputStream output = new FileOutputStream(destination)) {
+            if (input == null) throw new IOException("The source media file could not be opened.");
+            copyStream(input, output);
+        }
+        MediaScannerConnection.scanFile(
+            getContext(),
+            new String[] { destination.getAbsolutePath() },
+            new String[] { mimeType },
+            null
+        );
+    }
+
+    private void copyMediaStream(Uri source, Uri destination) throws Exception {
+        InputStream input = getContext().getContentResolver().openInputStream(source);
+        OutputStream output = getContext().getContentResolver().openOutputStream(destination);
+        if (input == null || output == null) {
+            if (input != null) input.close();
+            if (output != null) output.close();
+            throw new IOException("Android could not open the media file for copying.");
+        }
+        try (InputStream sourceStream = input; OutputStream destinationStream = output) {
+            copyStream(sourceStream, destinationStream);
+        }
+    }
+
+    private static void copyStream(InputStream input, OutputStream output)
+        throws IOException {
+        byte[] buffer = new byte[64 * 1024];
+        int count;
+        while ((count = input.read(buffer)) != -1) {
+            output.write(buffer, 0, count);
+        }
+        output.flush();
+    }
+
+    private String uniqueCopyFilename(String filename, String relativePath, Uri collection)
+        throws Exception {
+        String base = filename;
+        String extension = "";
+        int dot = filename.lastIndexOf('.');
+        if (dot > 0) {
+            base = filename.substring(0, dot);
+            extension = filename.substring(dot);
+        }
+        String candidate = filename;
+        int suffix = 2;
+        while (
+            Build.VERSION.SDK_INT >= Build.VERSION_CODES.Q
+                ? mediaFilenameExists(candidate, relativePath, collection)
+                : new File(
+                    Environment.getExternalStoragePublicDirectory(relativePath),
+                    candidate
+                ).exists()
+        ) {
+            candidate = base + " (" + suffix + ")" + extension;
+            suffix++;
+        }
+        return candidate;
+    }
+
+    private File legacyMediaFile(Uri mediaUri) throws Exception {
+        try (Cursor cursor = getContext().getContentResolver().query(
+            mediaUri,
+            new String[] { MediaStore.MediaColumns.DATA },
+            null,
+            null,
+            null
+        )) {
+            if (cursor == null || !cursor.moveToFirst()) {
+                throw new java.io.FileNotFoundException(
+                    "This media file is no longer available."
+                );
+            }
+            String path = cursor.getString(
+                cursor.getColumnIndexOrThrow(MediaStore.MediaColumns.DATA)
+            );
+            if (path == null || path.isEmpty()) {
+                throw new java.io.FileNotFoundException(
+                    "Android could not locate this media file."
+                );
+            }
+            return new File(path);
+        }
+    }
+
+    private void scanMediaFile(File file) {
+        MediaScannerConnection.scanFile(
+            getContext(),
+            new String[] { file.getAbsolutePath() },
+            null,
+            null
+        );
+    }
+
+    private boolean mediaFilenameExists(
+        String filename,
+        String relativePath,
+        Uri collection
+    ) throws Exception {
+        String[] projection = { MediaStore.MediaColumns._ID };
+        String selection = MediaStore.MediaColumns.DISPLAY_NAME + "=? AND "
+            + MediaStore.MediaColumns.RELATIVE_PATH + "=?";
+        try (Cursor cursor = getContext().getContentResolver().query(
+            collection,
+            projection,
+            selection,
+            new String[] { filename, ensureTrailingSlash(relativePath) },
+            null
+        )) {
+            return cursor != null && cursor.moveToFirst();
+        }
+    }
+
+    private Uri deviceMediaUri(String mediaId) {
+        if (mediaId == null) {
+            throw new IllegalArgumentException("Choose a device media file first.");
+        }
+        java.util.regex.Matcher matcher = MEDIA_ID_PATTERN.matcher(mediaId);
+        if (!matcher.matches()) {
+            throw new IllegalArgumentException("This device media file is invalid.");
+        }
+        Uri collection = "video".equals(matcher.group(1))
+            ? MediaStore.Video.Media.EXTERNAL_CONTENT_URI
+            : MediaStore.Audio.Media.EXTERNAL_CONTENT_URI;
+        return ContentUris.withAppendedId(collection, Long.parseLong(matcher.group(2)));
+    }
+
+    private static void validateMediaFilename(String filename) {
+        if (filename == null || filename.trim().isEmpty()
+            || filename.contains("/") || filename.contains("\\")
+            || filename.equals(".") || filename.equals("..")
+            || filename.length() > 240) {
+            throw new IllegalArgumentException("Enter a valid file name.");
+        }
+    }
+
+    private static void validateMediaRelativePath(String relativePath) {
+        if (relativePath == null || relativePath.trim().isEmpty()
+            || relativePath.startsWith("/") || relativePath.contains("\\")
+            || relativePath.contains("..")) {
+            throw new IllegalArgumentException("Choose a valid destination folder.");
+        }
+        for (String segment : relativePath.split("/")) {
+            if (!segment.isEmpty()
+                && !segment.matches("[A-Za-z0-9 _().-]{1,80}")) {
+                throw new IllegalArgumentException("Choose a valid destination folder.");
+            }
+        }
+    }
+
+    private static class DeviceMediaAction {
+        final String operation;
+        final String mediaId;
+        final String filename;
+        final String relativePath;
+
+        DeviceMediaAction(
+            String operation,
+            String mediaId,
+            String filename,
+            String relativePath
+        ) {
+            this.operation = operation;
+            this.mediaId = mediaId;
+            this.filename = filename;
+            this.relativePath = relativePath;
+        }
+    }
+
     private boolean hasVideoMediaPermission() {
         return hasFullVideoMediaPermission() || hasSelectedVideoPermission();
     }
@@ -279,7 +856,7 @@ public class MediaDockStoragePlugin extends Plugin {
         Uri collection = video
             ? MediaStore.Video.Media.EXTERNAL_CONTENT_URI
             : MediaStore.Audio.Media.EXTERNAL_CONTENT_URI;
-        String[] projection = video
+        String[] baseProjection = video
             ? new String[] {
                 MediaStore.MediaColumns._ID,
                 MediaStore.MediaColumns.DISPLAY_NAME,
@@ -300,6 +877,12 @@ public class MediaDockStoragePlugin extends Plugin {
                 MediaStore.Audio.AudioColumns.ARTIST,
                 MediaStore.Audio.AudioColumns.ALBUM_ID
             };
+        String[] projection = baseProjection;
+        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.Q) {
+            projection = new String[baseProjection.length + 1];
+            System.arraycopy(baseProjection, 0, projection, 0, baseProjection.length);
+            projection[baseProjection.length] = MediaStore.MediaColumns.RELATIVE_PATH;
+        }
         Cursor cursor = queryMediaCursor(collection, projection, offset, limit + 1);
         if (cursor == null) {
             throw new IllegalStateException("Android could not read device media.");
@@ -321,6 +904,11 @@ public class MediaDockStoragePlugin extends Plugin {
                     mediaCursor,
                     MediaStore.MediaColumns.TITLE,
                     filename
+                );
+                String relativePath = cursorString(
+                    mediaCursor,
+                    MediaStore.MediaColumns.RELATIVE_PATH,
+                    ""
                 );
                 String mimeType = cursorString(
                     mediaCursor,
@@ -356,6 +944,7 @@ public class MediaDockStoragePlugin extends Plugin {
                         )
                 );
                 item.put("filename", filename);
+                item.put("relativePath", relativePath);
                 item.put("uri", mediaUri.toString());
                 item.put(
                     "thumbnailUrl",
@@ -413,7 +1002,7 @@ public class MediaDockStoragePlugin extends Plugin {
                 if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.Q) {
                     bitmap = getContext().getContentResolver().loadThumbnail(
                         mediaUri,
-                        new Size(320, 180),
+                        new Size(640, 360),
                         null
                     );
                 } else {
@@ -432,7 +1021,7 @@ public class MediaDockStoragePlugin extends Plugin {
                 if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.Q) {
                     bitmap = getContext().getContentResolver().loadThumbnail(
                         albumArtUri,
-                        new Size(240, 240),
+                        new Size(400, 400),
                         null
                     );
                 } else {
@@ -441,7 +1030,7 @@ public class MediaDockStoragePlugin extends Plugin {
             }
             if (bitmap == null) return "";
             ByteArrayOutputStream output = new ByteArrayOutputStream();
-            bitmap.compress(Bitmap.CompressFormat.JPEG, 72, output);
+            bitmap.compress(Bitmap.CompressFormat.JPEG, 86, output);
             return "data:image/jpeg;base64,"
                 + Base64.encodeToString(output.toByteArray(), Base64.NO_WRAP);
         } catch (Exception error) {
@@ -618,6 +1207,11 @@ public class MediaDockStoragePlugin extends Plugin {
                 JSObject result = new JSObject();
                 result.put("path", path);
                 call.resolve(result);
+                try {
+                    showSavedNotification(filename, relativeDirectory);
+                } catch (RuntimeException error) {
+                    Log.w(TAG, "Media saved, but its notification could not be displayed.", error);
+                }
             } catch (Exception error) {
                 String message = error.getMessage();
                 call.reject(message == null ? "Could not download the file to Downloads/MediaDock." : message);
@@ -641,7 +1235,9 @@ public class MediaDockStoragePlugin extends Plugin {
                 HttpURLConnection connection = openConnection(downloadUrl);
                 try (InputStream input = connection.getInputStream();
                      OutputStream output = new FileOutputStream(temporary)) {
-                    copy(input, output);
+                    if (copy(input, output) <= 0) {
+                        throw new IllegalStateException("The media server returned an empty download.");
+                    }
                 } finally {
                     connection.disconnect();
                 }
@@ -651,6 +1247,12 @@ public class MediaDockStoragePlugin extends Plugin {
                 if (!temporary.renameTo(target)) {
                     throw new IllegalStateException("Could not finish saving the MediaDock download.");
                 }
+                MediaScannerConnection.scanFile(
+                    getContext(),
+                    new String[] { target.getAbsolutePath() },
+                    new String[] { mimeType(filename) },
+                    null
+                );
             } finally {
                 if (temporary.exists()) temporary.delete();
             }
@@ -680,24 +1282,22 @@ public class MediaDockStoragePlugin extends Plugin {
                 if (output == null) {
                     throw new IllegalStateException("Android could not open the MediaDock download file.");
                 }
-                copy(input, output);
+                if (copy(input, output) <= 0) {
+                    throw new IllegalStateException("The media server returned an empty download.");
+                }
             }
             ContentValues complete = new ContentValues();
             complete.put(MediaStore.MediaColumns.IS_PENDING, 0);
             if (resolver.update(target, complete, null, null) == 0) {
                 throw new IllegalStateException("Android could not finish the MediaDock download.");
             }
-            String selection = MediaStore.MediaColumns.DISPLAY_NAME + "=? AND "
-                + MediaStore.MediaColumns.RELATIVE_PATH + "=? AND "
-                + MediaStore.MediaColumns.OWNER_PACKAGE_NAME + "=? AND "
-                + MediaStore.MediaColumns._ID + "!=?";
-            String[] selectionArgs = {
+            verifySavedMedia(resolver, target);
+            deleteDuplicateDownloads(
+                collection,
                 filename,
                 relativePath,
-                getContext().getPackageName(),
-                Long.toString(ContentUris.parseId(target))
-            };
-            resolver.delete(collection, selection, selectionArgs);
+                ContentUris.parseId(target)
+            );
         } catch (Exception error) {
             resolver.delete(target, null, null);
             throw error;
@@ -750,12 +1350,12 @@ public class MediaDockStoragePlugin extends Plugin {
             mediaDirectory,
             getContext().getPackageName()
         };
-        int deleted = getContext().getContentResolver().delete(
+        ContentResolver resolver = getContext().getContentResolver();
+        return resolver.delete(
             MediaStore.Downloads.EXTERNAL_CONTENT_URI,
             selection,
             selectionArgs
-        );
-        return deleted > 0;
+        ) > 0;
     }
 
     private Uri findDownloadUri(String relativePath) throws Exception {
@@ -789,19 +1389,121 @@ public class MediaDockStoragePlugin extends Plugin {
             mediaDirectory,
             getContext().getPackageName()
         };
+        Uri collection = MediaStore.Downloads.EXTERNAL_CONTENT_URI;
         try (Cursor cursor = getContext().getContentResolver().query(
-            MediaStore.Downloads.EXTERNAL_CONTENT_URI,
+            collection,
             new String[] { MediaStore.MediaColumns._ID },
             selection,
             selectionArgs,
             MediaStore.MediaColumns.DATE_ADDED + " DESC"
         )) {
-            if (cursor == null || !cursor.moveToFirst()) {
-                throw new java.io.FileNotFoundException("The saved MediaDock file was not found.");
+            if (cursor != null && cursor.moveToFirst()) {
+                long id = cursor.getLong(
+                    cursor.getColumnIndexOrThrow(MediaStore.MediaColumns._ID)
+                );
+                return ContentUris.withAppendedId(collection, id);
             }
-            long id = cursor.getLong(cursor.getColumnIndexOrThrow(MediaStore.MediaColumns._ID));
-            return ContentUris.withAppendedId(MediaStore.Downloads.EXTERNAL_CONTENT_URI, id);
         }
+        throw new java.io.FileNotFoundException("The saved MediaDock file was not found.");
+    }
+
+    private void verifySavedMedia(ContentResolver resolver, Uri target) throws Exception {
+        try (Cursor cursor = resolver.query(
+            target,
+            new String[] { MediaStore.MediaColumns.SIZE },
+            null,
+            null,
+            null
+        )) {
+            if (cursor == null || !cursor.moveToFirst()
+                || cursor.getLong(cursor.getColumnIndexOrThrow(MediaStore.MediaColumns.SIZE)) <= 0) {
+                throw new IllegalStateException(
+                    "Android did not confirm that the media file was saved."
+                );
+            }
+        }
+    }
+
+    private void deleteDuplicateDownloads(
+        Uri collection,
+        String filename,
+        String relativePath,
+        long exceptId
+    ) {
+        String selection = MediaStore.MediaColumns.DISPLAY_NAME + "=? AND "
+            + MediaStore.MediaColumns.RELATIVE_PATH + "=? AND "
+            + MediaStore.MediaColumns.OWNER_PACKAGE_NAME + "=?"
+            + (exceptId >= 0 ? " AND " + MediaStore.MediaColumns._ID + "!=?" : "");
+        String[] selectionArgs = exceptId >= 0
+            ? new String[] {
+                filename,
+                relativePath,
+                getContext().getPackageName(),
+                Long.toString(exceptId)
+            }
+            : new String[] { filename, relativePath, getContext().getPackageName() };
+        getContext().getContentResolver().delete(collection, selection, selectionArgs);
+    }
+
+    private void showSavedNotification(String filename, String relativeDirectory) {
+        Context context = getContext();
+        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU
+            && context.checkSelfPermission(Manifest.permission.POST_NOTIFICATIONS)
+                != PackageManager.PERMISSION_GRANTED) {
+            return;
+        }
+        NotificationManager manager = (NotificationManager) context.getSystemService(
+            Context.NOTIFICATION_SERVICE
+        );
+        if (manager == null
+            || (Build.VERSION.SDK_INT >= Build.VERSION_CODES.N
+                && !manager.areNotificationsEnabled())) {
+            return;
+        }
+
+        String channelId = "downloads";
+        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O) {
+            manager.createNotificationChannel(
+                new NotificationChannel(
+                    channelId,
+                    "Downloads",
+                    NotificationManager.IMPORTANCE_DEFAULT
+                )
+            );
+        }
+
+        Intent launchIntent = new Intent(context, MainActivity.class);
+        launchIntent.addFlags(Intent.FLAG_ACTIVITY_CLEAR_TOP | Intent.FLAG_ACTIVITY_SINGLE_TOP);
+        int notificationId = (int) (System.currentTimeMillis() & 0x7fffffff);
+        int pendingIntentFlags = PendingIntent.FLAG_UPDATE_CURRENT;
+        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.M) {
+            pendingIntentFlags |= PendingIntent.FLAG_IMMUTABLE;
+        }
+        PendingIntent contentIntent = PendingIntent.getActivity(
+            context,
+            notificationId,
+            launchIntent,
+            pendingIntentFlags
+        );
+        String category = mimeType(filename).startsWith("audio/") ? "Audio" : "Video";
+        String path = "Downloads/MediaDock/" + relativeDirectory;
+        Bitmap appIcon = BitmapFactory.decodeResource(
+            context.getResources(),
+            R.mipmap.ic_launcher_foreground
+        );
+        Notification.Builder builder = Build.VERSION.SDK_INT >= Build.VERSION_CODES.O
+            ? new Notification.Builder(context, channelId)
+            : new Notification.Builder(context);
+        Notification notification = builder
+            .setSmallIcon(R.drawable.ic_stat_mediadock)
+            .setLargeIcon(appIcon)
+            .setContentTitle(category + " Added")
+            .setContentText(filename)
+            .setStyle(new Notification.BigTextStyle().bigText("Added to " + path))
+            .setContentIntent(contentIntent)
+            .setAutoCancel(true)
+            .build();
+        manager.notify(notificationId, notification);
     }
 
     private static HttpURLConnection openConnection(String downloadUrl) throws Exception {
@@ -816,19 +1518,31 @@ public class MediaDockStoragePlugin extends Plugin {
                 "The media server returned HTTP " + status + " while saving the download."
             );
         }
+        String contentType = connection.getContentType();
+        if (contentType != null
+            && (contentType.toLowerCase().startsWith("text/html")
+                || contentType.toLowerCase().startsWith("application/json"))) {
+            connection.disconnect();
+            throw new IllegalStateException(
+                "The media server returned an error page instead of the media file."
+            );
+        }
         return connection;
     }
 
-    private static void copy(InputStream input, OutputStream output) throws Exception {
+    private static long copy(InputStream input, OutputStream output) throws Exception {
         if (input == null) {
             throw new IllegalStateException("The completed MediaDock download is missing.");
         }
         byte[] buffer = new byte[64 * 1024];
         int count;
+        long total = 0;
         while ((count = input.read(buffer)) != -1) {
             output.write(buffer, 0, count);
+            total += count;
         }
         output.flush();
+        return total;
     }
 
     private static String mimeType(String filename) {

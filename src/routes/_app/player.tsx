@@ -1,4 +1,10 @@
-import { useEffect, useRef, useState, type ChangeEvent, type FormEvent } from "react";
+import {
+  useEffect,
+  useRef,
+  useState,
+  type ChangeEvent,
+  type FormEvent,
+} from "react";
 import { createFileRoute } from "@tanstack/react-router";
 import { FileVideo, Link2, Play, X } from "lucide-react";
 import { PageContainer, Panel, PanelHeader } from "@/components/layout.tsx";
@@ -38,7 +44,8 @@ function DirectPlayerPage() {
     try {
       const prepared = prepareRemoteMediaSource(url, mode);
       const parsed = new URL(prepared.url);
-      const title = parsed.pathname.split("/").filter(Boolean).pop() ?? parsed.hostname;
+      const title =
+        parsed.pathname.split("/").filter(Boolean).pop() ?? parsed.hostname;
       setSource({ ...prepared, title, isLocal: false });
       setUrl(prepared.url);
       setError(null);
@@ -74,16 +81,16 @@ function DirectPlayerPage() {
           Play a video or stream
         </h2>
         <p className="mt-1 max-w-3xl text-sm text-muted-foreground">
-          Open a direct HTTP(S) media link, an HLS/M3U8 stream, or choose a media
-          file from this device. Webpage links (such as social-site watch pages),
-          DRM-protected streams, and RTSP are not direct-playable here.
+          Open a direct HTTP(S) media stream, an HLS/M3U8 stream, or choose a
+          media file from this device. A download/webpage link is not the video
+          itself; DRM-protected streams and RTSP are not supported here.
         </p>
       </div>
 
       <Panel>
         <PanelHeader
           title="Open media"
-          description="Paste a direct media URL, or choose a local file."
+          description="Paste a URL that serves playable audio/video bytes, or choose a local file."
         />
         <div className="space-y-4 px-5 pb-5">
           <form onSubmit={playUrl} className="space-y-3">
@@ -101,14 +108,16 @@ function DirectPlayerPage() {
                   spellCheck={false}
                   value={url}
                   onChange={(event) => setUrl(event.target.value)}
-                  placeholder="https://example.com/video.mp4 or /live.m3u8"
+                  placeholder="https://example.com/video.mp4 or https://example.com/live.m3u8"
                   className="h-11 w-full rounded-xl border border-border bg-background pr-3 pl-10 text-sm outline-none focus:border-primary"
                 />
               </div>
               <select
                 aria-label="Stream format"
                 value={mode}
-                onChange={(event) => setMode(event.target.value as PlaybackMode)}
+                onChange={(event) =>
+                  setMode(event.target.value as PlaybackMode)
+                }
                 className="h-11 rounded-xl border border-border bg-background px-3 text-sm outline-none focus:border-primary"
               >
                 <option value="auto">Auto detect</option>
@@ -145,11 +154,17 @@ function DirectPlayerPage() {
             </p>
           </div>
           <p className="text-xs text-muted-foreground">
-            HLS streams must allow cross-origin playback. M3U playlist metadata
-            and saved playlists are reserved for a later milestone.
+            Try a direct MP4 or WebM URL, or an HLS .m3u8 stream. Browser/device
+            codec support varies; MKV is not supported on every device. A .m3u
+            file may be a playlist rather than a stream. The server must allow
+            cross-origin playback. For files on your phone, use Choose local
+            media or Device Media; typing a /storage/... path will not work.
           </p>
           {error && (
-            <p role="alert" className="rounded-lg border border-destructive/40 bg-destructive/10 px-3 py-2 text-sm text-destructive">
+            <p
+              role="alert"
+              className="rounded-lg border border-destructive/40 bg-destructive/10 px-3 py-2 text-sm text-destructive"
+            >
               {error}
             </p>
           )}
@@ -182,7 +197,10 @@ function DirectPlayerPage() {
             }
           />
           <div className="px-5 pb-5">
-            <MediaPlayer source={source} />
+            <MediaPlayer
+              source={source}
+              onClosePlayer={() => setSource(null)}
+            />
           </div>
         </Panel>
       )}

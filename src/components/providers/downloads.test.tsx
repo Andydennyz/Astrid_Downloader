@@ -151,18 +151,40 @@ describe("DownloadsProvider polling", () => {
     expect(snapshots).toHaveLength(renderCount);
   });
 
-  it("automatically transfers completed backend files to the selected device folder", async () => {
+  it("does not re-save old completed backend jobs on initial sync", async () => {
     const completed = {
       ...createJob("completed"),
       filePath: "C:\\storage\\media-job-1.mp4",
     };
     list.mockResolvedValue([completed]);
+    renderDownloadsProbe([]);
+
+    await act(async () => {
+      await Promise.resolve();
+      await Promise.resolve();
+    });
+
+    expect(saveCompletedFile).not.toHaveBeenCalled();
+  });
+
+  it("automatically transfers jobs that complete during the current session", async () => {
+    const queued = createJob("queued");
+    const completed = {
+      ...createJob("completed"),
+      filePath: "C:\\storage\\media-job-1.mp4",
+    };
+    list
+      .mockResolvedValueOnce([queued])
+      .mockResolvedValue([completed]);
     saveCompletedFile.mockResolvedValue("media-job-1.mp4");
     renderDownloadsProbe([]);
 
     await act(async () => {
       await Promise.resolve();
       await Promise.resolve();
+    });
+    await act(async () => {
+      await vi.advanceTimersByTimeAsync(2500);
     });
 
     expect(saveCompletedFile).toHaveBeenCalledWith(
@@ -171,5 +193,38 @@ describe("DownloadsProvider polling", () => {
       "C:\\storage\\media-job-1.mp4",
       undefined,
     );
+  });
+
+  it("retries a failed device save after a delay", async () => {
+    const queued = createJob("queued");
+    const completed = {
+      ...createJob("completed"),
+      filePath: "C:\\storage\\media-job-1.mp4",
+    };
+    list
+      .mockResolvedValueOnce([queued])
+      .mockResolvedValue([completed]);
+    saveCompletedFile
+      .mockRejectedValueOnce(new Error("Temporary transfer failure"))
+      .mockResolvedValue("media-job-1.mp4");
+    renderDownloadsProbe([]);
+
+    await act(async () => {
+      await Promise.resolve();
+    });
+    await act(async () => {
+      await vi.advanceTimersByTimeAsync(2500);
+    });
+    expect(saveCompletedFile).toHaveBeenCalledTimes(1);
+
+    await act(async () => {
+      await vi.advanceTimersByTimeAsync(29_999);
+    });
+    expect(saveCompletedFile).toHaveBeenCalledTimes(1);
+
+    await act(async () => {
+      await vi.advanceTimersByTimeAsync(1);
+    });
+    expect(saveCompletedFile).toHaveBeenCalledTimes(2);
   });
 });

@@ -1,0 +1,46 @@
+import { spawnSync } from "node:child_process";
+import { dirname, resolve } from "node:path";
+import { fileURLToPath } from "node:url";
+
+const projectRoot = resolve(dirname(fileURLToPath(import.meta.url)), "..");
+const androidRoot = resolve(projectRoot, "android");
+const isWindows = process.platform === "win32";
+const shell = isWindows;
+
+function run(command, args, cwd) {
+  const result = spawnSync(command, args, {
+    cwd,
+    stdio: "inherit",
+    shell,
+  });
+
+  if (result.error) throw result.error;
+  if (result.status !== 0) process.exit(result.status ?? 1);
+}
+
+const signingVariables = [
+  "MEDIADOCK_KEYSTORE_PATH",
+  "MEDIADOCK_STORE_PASSWORD",
+  "MEDIADOCK_KEY_PASSWORD",
+];
+const missingSigningVariables = signingVariables.filter(
+  (name) => !process.env[name],
+);
+
+if (missingSigningVariables.length > 0) {
+  console.warn(
+    "Release signing is not configured; Gradle will produce an unsigned APK.",
+  );
+}
+
+run(isWindows ? "npm.cmd" : "npm", ["run", "build:android"], projectRoot);
+run(
+  isWindows ? "npx.cmd" : "npx",
+  ["cap", "sync", "android"],
+  projectRoot,
+);
+run(
+  isWindows ? "gradlew.bat" : "./gradlew",
+  ["assembleRelease"],
+  androidRoot,
+);

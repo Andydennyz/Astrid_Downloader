@@ -197,6 +197,151 @@ describe("HTTP service authentication", () => {
     ).toHaveLength(2);
   });
 
+  it("uses saved history when the backend cannot be reached", async () => {
+    const localEntry = {
+      id: "hist_offline",
+      title: "Saved offline",
+      creator: "Creator",
+      thumbnailUrl: "",
+      sourceUrl: "https://example.com/video",
+      platform: "other",
+      kind: "video",
+      status: "completed",
+      durationSec: 30,
+      extension: "mp4",
+      qualityLabel: "720p",
+      sizeBytes: 1200,
+      filename: "video.mp4",
+      timestamp: "2026-11-25T10:00:00.000Z",
+    };
+    window.localStorage.setItem(
+      HISTORY_STORAGE_KEY,
+      JSON.stringify([localEntry]),
+    );
+    vi.stubGlobal("fetch", vi.fn().mockRejectedValue(new TypeError("offline")));
+
+    await expect(createHttpServices().history.list()).resolves.toMatchObject([
+      { id: "hist_offline", title: "Saved offline" },
+    ]);
+  });
+
+  it("shows locally completed media when the backend cannot be reached", async () => {
+    const localEntry = {
+      id: "hist_offline",
+      title: "Saved offline",
+      creator: "Creator",
+      thumbnailUrl: "",
+      sourceUrl: "https://example.com/video",
+      platform: "other",
+      kind: "video",
+      status: "completed",
+      durationSec: 30,
+      extension: "mp4",
+      qualityLabel: "720p",
+      sizeBytes: 1200,
+      filename: "video.mp4",
+      timestamp: "2026-11-25T10:00:00.000Z",
+    };
+    window.localStorage.setItem(
+      HISTORY_STORAGE_KEY,
+      JSON.stringify([localEntry]),
+    );
+    vi.stubGlobal("fetch", vi.fn().mockRejectedValue(new TypeError("offline")));
+
+    await expect(
+      createHttpServices().library.list({ kind: "video" }),
+    ).resolves.toMatchObject([
+      { title: "Saved offline", filename: "video.mp4" },
+    ]);
+  });
+
+  it("builds overview counts and storage totals from local history offline", async () => {
+    const timestamp = new Date().toISOString();
+    window.localStorage.setItem(
+      HISTORY_STORAGE_KEY,
+      JSON.stringify([
+        {
+          id: "hist_offline",
+          title: "Saved offline",
+          creator: "Creator",
+          thumbnailUrl: "",
+          sourceUrl: "https://example.com/video",
+          platform: "other",
+          kind: "video",
+          status: "completed",
+          durationSec: 30,
+          extension: "mp4",
+          qualityLabel: "720p",
+          sizeBytes: 1200,
+          filename: "video.mp4",
+          timestamp,
+        },
+      ]),
+    );
+    vi.stubGlobal("fetch", vi.fn().mockRejectedValue(new TypeError("offline")));
+
+    const stats = await createHttpServices().stats.getOverview(14);
+
+    expect(stats).toMatchObject({
+      totalDownloads: 1,
+      completed: 1,
+      failed: 0,
+      storageBytes: 1200,
+    });
+    expect(
+      stats.activity.find((point) => point.date === timestamp.slice(0, 10)),
+    ).toMatchObject({ video: 1, audio: 0 });
+  });
+
+  it("uses local metadata for signed-out users across history, library, and overview", async () => {
+    const timestamp = new Date().toISOString();
+    window.localStorage.setItem(
+      HISTORY_STORAGE_KEY,
+      JSON.stringify([
+        {
+          id: "hist_guest",
+          title: "Guest download",
+          creator: "Creator",
+          thumbnailUrl: "",
+          sourceUrl: "https://example.com/video",
+          platform: "other",
+          kind: "video",
+          status: "completed",
+          durationSec: 30,
+          extension: "mp4",
+          qualityLabel: "720p",
+          sizeBytes: 2400,
+          filename: "guest-video.mp4",
+          timestamp,
+        },
+      ]),
+    );
+    vi.stubGlobal(
+      "fetch",
+      vi.fn().mockResolvedValue(
+        new Response(JSON.stringify({ detail: "Not authenticated." }), {
+          status: 401,
+          headers: { "Content-Type": "application/json" },
+        }),
+      ),
+    );
+    const services = createHttpServices();
+
+    await expect(services.history.list()).resolves.toMatchObject([
+      { title: "Guest download" },
+    ]);
+    await expect(
+      services.library.list({ kind: "video" }),
+    ).resolves.toMatchObject([
+      { title: "Guest download", filename: "guest-video.mp4" },
+    ]);
+    await expect(services.stats.getOverview(14)).resolves.toMatchObject({
+      totalDownloads: 1,
+      completed: 1,
+      storageBytes: 2400,
+    });
+  });
+
   it("includes completed device history in Android library pages", async () => {
     vi.spyOn(Capacitor, "getPlatform").mockReturnValue("android");
     getSupabaseSession.mockResolvedValue(null);
@@ -227,8 +372,8 @@ describe("HTTP service authentication", () => {
       vi.fn().mockImplementation(
         () =>
           new Response(JSON.stringify([]), {
-          status: 200,
-          headers: { "Content-Type": "application/json" },
+            status: 200,
+            headers: { "Content-Type": "application/json" },
           }),
       ),
     );
@@ -313,8 +458,9 @@ describe("HTTP service authentication", () => {
       failed: 1,
       storageBytes: 2048,
     });
-    expect(stats.activity.find((point) => point.date === timestamp.slice(0, 10)))
-      .toMatchObject({ video: 1, audio: 1 });
+    expect(
+      stats.activity.find((point) => point.date === timestamp.slice(0, 10)),
+    ).toMatchObject({ video: 1, audio: 1 });
   });
 
   it("clears local and database history together", async () => {
@@ -444,7 +590,7 @@ describe("HTTP service authentication", () => {
     await expect(
       createHttpServices().media.analyze("https://example.com/media"),
     ).rejects.toThrow(
-      "Cannot reach the backend at /api/v1/media/analyze. Check that the backend server is running, then try again.",
+      "The online service is unavailable. Your saved media and history remain available.",
     );
   });
 

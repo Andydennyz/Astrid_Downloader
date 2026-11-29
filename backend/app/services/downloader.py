@@ -262,6 +262,9 @@ class DownloadWorker:
             }
 
             selection = self._selection(job)
+            format_sort = self._format_sort(job)
+            if format_sort:
+                ydl_opts["format_sort"] = format_sort
             has_custom_format = bool(selection.get("customFormatId"))
             if job.kind == "audio" and not has_custom_format:
                 ydl_opts["postprocessors"] = [{
@@ -434,6 +437,17 @@ class DownloadWorker:
             return fallback if custom_format_id == "best" else f"{custom_format_id}/{fallback}"
 
         return fallback
+
+    @staticmethod
+    def _format_sort(job: DownloadJob) -> list[str] | None:
+        selection = DownloadWorker._selection(job)
+        if (
+            job.kind != "video"
+            or selection.get("mode") == "audio"
+            or str(selection.get("container") or "mp4").lower() != "mp4"
+        ):
+            return None
+        return ["vcodec:h264", "acodec:aac", "ext:mp4:m4a", "res", "fps"]
 
     @staticmethod
     def _preset_format(selection: dict[str, Any]) -> str:

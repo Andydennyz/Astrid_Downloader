@@ -14,8 +14,9 @@ type MediaThumbProps = {
 
 /** Thumbnail with a graceful fallback when the image cannot load. */
 export default function MediaThumb({ src, alt, kind, className, badge }: MediaThumbProps) {
-  const [failed, setFailed] = useState(false);
+  const [failedSrc, setFailedSrc] = useState<string | null>(null);
   const Icon = kind === "audio" ? AudioLines : Film;
+  const showFallback = !src.trim() || failedSrc === src;
   return (
     <div
       className={cn(
@@ -24,7 +25,7 @@ export default function MediaThumb({ src, alt, kind, className, badge }: MediaTh
         className,
       )}
     >
-      {failed ? (
+      {showFallback ? (
         <div className="absolute inset-0 grid place-items-center text-muted-foreground">
           <Icon className="size-1/3 max-h-8 max-w-8" />
         </div>
@@ -34,7 +35,7 @@ export default function MediaThumb({ src, alt, kind, className, badge }: MediaTh
           alt={alt}
           loading="lazy"
           decoding="async"
-          onError={() => setFailed(true)}
+          onError={() => setFailedSrc(src)}
           className="absolute inset-0 size-full object-cover"
         />
       )}

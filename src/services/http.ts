@@ -8,6 +8,7 @@ import {
 } from "./native-storage.ts";
 import type {
   AppServices,
+  ConnectivityService,
   DownloadService,
   HistoryService,
   LibraryService,
@@ -110,6 +111,12 @@ async function authHeaders(): Promise<Record<string, string>> {
 }
 
 async function request<T>(path: string, init: RequestInit = {}): Promise<T> {
+  if (typeof navigator !== "undefined" && !navigator.onLine) {
+    throw new ServiceError(
+      "NETWORK",
+      "Connect to the internet to use this online feature.",
+    );
+  }
   const headers = {
     ...(await authHeaders()),
     ...(init.headers ?? {}),
@@ -124,7 +131,7 @@ async function request<T>(path: string, init: RequestInit = {}): Promise<T> {
     if (error instanceof TypeError) {
       throw new ServiceError(
         "NETWORK",
-        `Cannot reach the backend at ${urlFor(path)}. Check that the backend server is running, then try again.`,
+        "The online service is unavailable. Your saved media and history remain available.",
       );
     }
     throw error;
@@ -162,6 +169,41 @@ async function request<T>(path: string, init: RequestInit = {}): Promise<T> {
 
   if (response.status === 204) return undefined as T;
   return (await response.json()) as T;
+}
+
+function createHttpConnectivityService(): ConnectivityService {
+  return {
+    async checkBackend() {
+      if (
+        typeof window === "undefined" ||
+        (typeof navigator !== "undefined" && !navigator.onLine)
+      ) {
+        return false;
+      }
+      const controller = new AbortController();
+      const timeout = window.setTimeout(() => controller.abort(), 5000);
+      try {
+        const response = await fetch(urlFor("health"), {
+          cache: "no-store",
+          signal: controller.signal,
+        });
+        return response.ok;
+      } catch {
+        return false;
+      } finally {
+        window.clearTimeout(timeout);
+      }
+    },
+  };
+}
+
+function isBackendUnavailable(error: unknown) {
+  return (
+    error instanceof ServiceError &&
+    (error.code === "NETWORK" ||
+      error.code === "UNAVAILABLE" ||
+      error.code === "INVALID_STATE")
+  );
 }
 
 function normalizeMediaInfo(raw: Record<string, unknown>): MediaInfo {
@@ -254,7 +296,8 @@ function normalizeHistoryEntry(raw: Record<string, unknown>): HistoryEntry {
     sizeBytes:
       typeof raw["sizeBytes"] === "number" ? raw["sizeBytes"] : undefined,
     filePath: typeof raw["filePath"] === "string" ? raw["filePath"] : undefined,
-    libraryId: typeof raw["libraryId"] === "string" ? raw["libraryId"] : undefined,
+    libraryId:
+      typeof raw["libraryId"] === "string" ? raw["libraryId"] : undefined,
     filename: typeof raw["filename"] === "string" ? raw["filename"] : undefined,
     error: typeof raw["error"] === "string" ? raw["error"] : undefined,
     timestamp: String(raw["timestamp"] ?? new Date().toISOString()),
@@ -365,7 +408,9 @@ function createHttpMediaService(): MediaService {
         headers: { "Content-Type": "application/json" },
       });
       return {
-        url: urlFor(`media/preview-stream/${encodeURIComponent(payload.ticket)}`),
+        url: urlFor(
+          `media/preview-stream/${encodeURIComponent(payload.ticket)}`,
+        ),
         title: payload.title,
         element: payload.element,
         isHls: payload.isHls,
@@ -474,23 +519,35 @@ function createHttpLibraryService(): LibraryService {
       if (query?.kind) params.set("kind", query.kind);
       if (query?.search) params.set("search", query.search);
       const suffix = params.size ? `?${params.toString()}` : "";
-      const payload = await request<Array<Record<string, unknown>>>(
-        `library${suffix}`,
-      );
-      const remoteItems = payload.map((item) => normalizeLibraryItem(item));
-      if (Capacitor.getPlatform() !== "android") return remoteItems;
-
-      const historyPayload =
-        await request<Array<Record<string, unknown>>>("history");
-      const history = mergeHistoryEntries(
-        historyPayload.map((item) => normalizeHistoryEntry(item)),
-        loadLocalHistory(),
-      );
-      saveLocalHistory(history);
-      const items = mergeLibraryItems(
-        remoteItems,
-        localLibraryFromHistory(history),
-      );
+      const localHistory = loadLocalHistory();
+      let items: LibraryItem[];
+      try {
+        const payload = await request<Array<Record<string, unknown>>>(
+          `library${suffix}`,
+        );
+        const remoteItems = payload.map((item) => normalizeLibraryItem(item));
+        if (Capacitor.getPlatform() === "android") {
+          const historyPayload =
+            await request<Array<Record<string, unknown>>>("history");
+          const history = mergeHistoryEntries(
+            historyPayload.map((item) => normalizeHistoryEntry(item)),
+            localHistory,
+          );
+          saveLocalHistory(history);
+          items = mergeLibraryItems(
+            remoteItems,
+            localLibraryFromHistory(history),
+          );
+        } else {
+          items = mergeLibraryItems(
+            remoteItems,
+            localLibraryFromHistory(localHistory),
+          );
+        }
+      } catch (error) {
+        if (!isBackendUnavailable(error)) throw error;
+        items = localLibraryFromHistory(localHistory);
+      }
       const normalizedSearch = query?.search?.trim().toLowerCase();
       return items.filter(
         (item) =>
@@ -518,11 +575,20 @@ function createHttpLibraryService(): LibraryService {
 function createHttpHistoryService(): HistoryService {
   return {
     async list() {
-      const payload = await request<Array<Record<string, unknown>>>("history");
-      const remoteEntries = payload.map((item) => normalizeHistoryEntry(item));
-      const entries = mergeHistoryEntries(remoteEntries, loadLocalHistory());
-      saveLocalHistory(entries);
-      return entries;
+      const localEntries = loadLocalHistory();
+      try {
+        const payload =
+          await request<Array<Record<string, unknown>>>("history");
+        const remoteEntries = payload.map((item) =>
+          normalizeHistoryEntry(item),
+        );
+        const entries = mergeHistoryEntries(remoteEntries, localEntries);
+        saveLocalHistory(entries);
+        return entries;
+      } catch (error) {
+        if (!isBackendUnavailable(error)) throw error;
+        return localEntries;
+      }
     },
     async remember(entry) {
       rememberLocalHistory(entry);
@@ -552,66 +618,97 @@ function createHttpHistoryService(): HistoryService {
 function createHttpStatsService(): StatsService {
   return {
     async getOverview(days) {
-      const payload = await request<Record<string, unknown>>(
-        `stats/overview?days=${days}`,
-      );
-      const stats = normalizeOverviewStats(payload);
-      if (Capacitor.getPlatform() !== "android") return stats;
+      const localHistory = loadLocalHistory();
+      const localLibrary = localLibraryFromHistory(localHistory);
+      let stats: OverviewStats;
+      try {
+        const payload = await request<Record<string, unknown>>(
+          `stats/overview?days=${days}`,
+        );
+        stats = normalizeOverviewStats(payload);
 
-      const [historyPayload, libraryPayload] = await Promise.all([
-        request<Array<Record<string, unknown>>>("history"),
-        request<Array<Record<string, unknown>>>("library"),
-      ]);
-      const history = mergeHistoryEntries(
-        historyPayload.map((item) => normalizeHistoryEntry(item)),
-        loadLocalHistory(),
-      );
-      saveLocalHistory(history);
-      const library = mergeLibraryItems(
-        libraryPayload.map((item) => normalizeLibraryItem(item)),
-        localLibraryFromHistory(history),
-      );
+        const [historyPayload, libraryPayload] = await Promise.all([
+          request<Array<Record<string, unknown>>>("history"),
+          request<Array<Record<string, unknown>>>("library"),
+        ]);
+        const history = mergeHistoryEntries(
+          historyPayload.map((item) => normalizeHistoryEntry(item)),
+          localHistory,
+        );
+        saveLocalHistory(history);
+        const library = mergeLibraryItems(
+          libraryPayload.map((item) => normalizeLibraryItem(item)),
+          localLibraryFromHistory(history),
+        );
 
-      const today = new Date();
-      const todayUtc = Date.UTC(
-        today.getUTCFullYear(),
-        today.getUTCMonth(),
-        today.getUTCDate(),
-      );
-      const startUtc = todayUtc - (days - 1) * 24 * 60 * 60 * 1000;
-      const dailyCounts = new Map<string, { video: number; audio: number }>();
-      let totalDownloads = 0;
-      let completed = 0;
-      let failed = 0;
-      for (const entry of history) {
-        const timestamp = new Date(entry.timestamp).getTime();
-        if (!Number.isFinite(timestamp) || timestamp < startUtc || timestamp >= todayUtc + 24 * 60 * 60 * 1000) {
-          continue;
-        }
-        totalDownloads += 1;
-        if (entry.status === "completed") completed += 1;
-        if (entry.status === "failed") failed += 1;
-        const date = new Date(timestamp).toISOString().slice(0, 10);
-        const counts = dailyCounts.get(date) ?? { video: 0, audio: 0 };
-        counts[entry.kind] += 1;
-        dailyCounts.set(date, counts);
+        return withLocalHistoryStats(stats, history, library, days);
+      } catch (error) {
+        if (!isBackendUnavailable(error)) throw error;
+        return withLocalHistoryStats(
+          {
+            totalDownloads: 0,
+            completed: 0,
+            failed: 0,
+            storageBytes: 0,
+            activity: [],
+          },
+          localHistory,
+          localLibrary,
+          days,
+        );
       }
-      const activity = Array.from({ length: days }, (_, offset) => {
-        const date = new Date(startUtc + offset * 24 * 60 * 60 * 1000)
-          .toISOString()
-          .slice(0, 10);
-        return { date, ...(dailyCounts.get(date) ?? { video: 0, audio: 0 }) };
-      });
-
-      return {
-        ...stats,
-        totalDownloads,
-        completed,
-        failed,
-        storageBytes: library.reduce((total, item) => total + item.sizeBytes, 0),
-        activity,
-      };
     },
+  };
+}
+
+function withLocalHistoryStats(
+  stats: OverviewStats,
+  history: HistoryEntry[],
+  library: LibraryItem[],
+  days: number,
+): OverviewStats {
+  const today = new Date();
+  const todayUtc = Date.UTC(
+    today.getUTCFullYear(),
+    today.getUTCMonth(),
+    today.getUTCDate(),
+  );
+  const startUtc = todayUtc - (days - 1) * 24 * 60 * 60 * 1000;
+  const dailyCounts = new Map<string, { video: number; audio: number }>();
+  let totalDownloads = 0;
+  let completed = 0;
+  let failed = 0;
+  for (const entry of history) {
+    const timestamp = new Date(entry.timestamp).getTime();
+    if (
+      !Number.isFinite(timestamp) ||
+      timestamp < startUtc ||
+      timestamp >= todayUtc + 24 * 60 * 60 * 1000
+    ) {
+      continue;
+    }
+    totalDownloads += 1;
+    if (entry.status === "completed") completed += 1;
+    if (entry.status === "failed") failed += 1;
+    const date = new Date(timestamp).toISOString().slice(0, 10);
+    const counts = dailyCounts.get(date) ?? { video: 0, audio: 0 };
+    counts[entry.kind] += 1;
+    dailyCounts.set(date, counts);
+  }
+  const activity = Array.from({ length: days }, (_, offset) => {
+    const date = new Date(startUtc + offset * 24 * 60 * 60 * 1000)
+      .toISOString()
+      .slice(0, 10);
+    return { date, ...(dailyCounts.get(date) ?? { video: 0, audio: 0 }) };
+  });
+
+  return {
+    ...stats,
+    totalDownloads,
+    completed,
+    failed,
+    storageBytes: library.reduce((total, item) => total + item.sizeBytes, 0),
+    activity,
   };
 }
 
@@ -634,7 +731,9 @@ const MEDIA_MIME_TYPES: Record<string, string> = {
 
 function mediaMimeType(filename: string, fallback = "") {
   const extension = filename.split(".").pop()?.toLowerCase() ?? "";
-  return MEDIA_MIME_TYPES[extension] ?? (fallback || "application/octet-stream");
+  return (
+    MEDIA_MIME_TYPES[extension] ?? (fallback || "application/octet-stream")
+  );
 }
 
 function playbackSource(
@@ -654,7 +753,10 @@ function playbackSource(
 
 function clickDownloadLink(href: string, filename: string) {
   if (typeof document === "undefined") {
-    throw new ServiceError("UNAVAILABLE", "Files can only be downloaded from a browser.");
+    throw new ServiceError(
+      "UNAVAILABLE",
+      "Files can only be downloaded from a browser.",
+    );
   }
   const link = document.createElement("a");
   link.href = href;
@@ -675,7 +777,10 @@ async function saveCompletedFileToDevice(
   destination?: string,
 ): Promise<string> {
   if (typeof document === "undefined") {
-    throw new ServiceError("UNAVAILABLE", "Files can only be saved from a browser.");
+    throw new ServiceError(
+      "UNAVAILABLE",
+      "Files can only be saved from a browser.",
+    );
   }
   const { ticket } = await request<{ ticket: string }>(
     "files/download-session",
@@ -771,20 +876,23 @@ export function createHttpServices(): AppServices {
         } catch (error) {
           throw new ServiceError(
             "CLIPBOARD_UNAVAILABLE",
-            error instanceof Error ? error.message : "Could not write to clipboard.",
+            error instanceof Error
+              ? error.message
+              : "Could not write to clipboard.",
           );
         }
       },
       readSupportedUrl: async () => {
         try {
-          const text = await (
-            Capacitor.getPlatform() === "android"
-              ? readNativeClipboardText()
-              : typeof navigator !== "undefined" && navigator.clipboard
-                ? navigator.clipboard.readText()
-                : Promise.resolve("")
+          const text = await (Capacitor.getPlatform() === "android"
+            ? readNativeClipboardText()
+            : typeof navigator !== "undefined" && navigator.clipboard
+              ? navigator.clipboard.readText()
+              : Promise.resolve(""));
+          return extractSharedMediaUrl(
+            text,
+            (url) => media.validateUrl(url).valid,
           );
-          return extractSharedMediaUrl(text, (url) => media.validateUrl(url).valid);
         } catch {
           return null;
         }
@@ -794,6 +902,7 @@ export function createHttpServices(): AppServices {
     library: createHttpLibraryService(),
     history: createHttpHistoryService(),
     stats: createHttpStatsService(),
+    connectivity: createHttpConnectivityService(),
     fileSystem: {
       openFile: async (_itemId, filename, serverPath) => {
         if (typeof window === "undefined") {

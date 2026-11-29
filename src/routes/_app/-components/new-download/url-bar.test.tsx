@@ -1,5 +1,6 @@
 import { fireEvent, render, screen, waitFor } from "@testing-library/react";
 import { beforeEach, describe, expect, it, vi } from "vitest";
+import { Capacitor } from "@capacitor/core";
 
 const { clipboardReadText, clipboardReadSupportedUrl, validateUrl, toastInfo } =
   vi.hoisted(() => ({
@@ -27,6 +28,8 @@ import UrlBar from "./url-bar.tsx";
 
 beforeEach(() => {
   vi.clearAllMocks();
+  window.sessionStorage.clear();
+  vi.spyOn(Capacitor, "getPlatform").mockReturnValue("web");
   validateUrl.mockReturnValue({
     valid: false,
     reason: "Enter a supported URL.",
@@ -37,6 +40,114 @@ beforeEach(() => {
 });
 
 describe("UrlBar clipboard fallback", () => {
+  it("does not automatically analyze the same clipboard link after remounting", async () => {
+    const url = "https://www.facebook.com/reel/12345/";
+    const firstAnalyze = vi.fn();
+    clipboardReadSupportedUrl.mockResolvedValue(url);
+    validateUrl.mockReturnValue({ valid: true, platform: "facebook" });
+
+    const first = render(
+      <UrlBar
+        url=""
+        onUrlChange={vi.fn()}
+        onAnalyze={firstAnalyze}
+        onClear={vi.fn()}
+        analyzing={false}
+      />,
+    );
+    await waitFor(() => expect(firstAnalyze).toHaveBeenCalledWith(url));
+    first.unmount();
+
+    const secondAnalyze = vi.fn();
+    render(
+      <UrlBar
+        url=""
+        onUrlChange={vi.fn()}
+        onAnalyze={secondAnalyze}
+        onClear={vi.fn()}
+        analyzing={false}
+      />,
+    );
+
+    await waitFor(() =>
+      expect(clipboardReadSupportedUrl).toHaveBeenCalledTimes(2),
+    );
+    expect(secondAnalyze).not.toHaveBeenCalled();
+  });
+
+  it("does not auto-detect the clipboard during or after a shared URL flow", () => {
+    const view = render(
+      <UrlBar
+        url="https://www.tiktok.com/@creator/video/123"
+        onUrlChange={vi.fn()}
+        onAnalyze={vi.fn()}
+        onClear={vi.fn()}
+        analyzing={false}
+        hasSharedUrl
+      />,
+    );
+
+    view.rerender(
+      <UrlBar
+        url=""
+        onUrlChange={vi.fn()}
+        onAnalyze={vi.fn()}
+        onClear={vi.fn()}
+        analyzing={false}
+      />,
+    );
+    fireEvent.focus(window);
+
+    expect(clipboardReadSupportedUrl).not.toHaveBeenCalled();
+  });
+
+  it("never automatically reads the clipboard on Android, even before a share intent arrives", () => {
+    vi.spyOn(Capacitor, "getPlatform").mockReturnValue("android");
+    clipboardReadSupportedUrl.mockResolvedValue(
+      "https://www.tiktok.com/@old/video/111",
+    );
+    validateUrl.mockReturnValue({ valid: true, platform: "tiktok" });
+    const onAnalyze = vi.fn();
+
+    render(
+      <UrlBar
+        url=""
+        onUrlChange={vi.fn()}
+        onAnalyze={onAnalyze}
+        onClear={vi.fn()}
+        analyzing={false}
+      />,
+    );
+    fireEvent.focus(window);
+    document.dispatchEvent(new Event("visibilitychange"));
+
+    expect(clipboardReadSupportedUrl).not.toHaveBeenCalled();
+    expect(onAnalyze).not.toHaveBeenCalled();
+  });
+
+  it("still lets Android users paste manually", async () => {
+    vi.spyOn(Capacitor, "getPlatform").mockReturnValue("android");
+    const url = "https://www.tiktok.com/@creator/video/123";
+    clipboardReadText.mockResolvedValue(url);
+    validateUrl.mockReturnValue({ valid: true, platform: "tiktok" });
+    const onAnalyze = vi.fn();
+
+    render(
+      <UrlBar
+        url=""
+        onUrlChange={vi.fn()}
+        onAnalyze={onAnalyze}
+        onClear={vi.fn()}
+        analyzing={false}
+      />,
+    );
+    fireEvent.click(screen.getByRole("button", { name: "Paste" }));
+
+    await waitFor(() => expect(onAnalyze).toHaveBeenCalledWith(url));
+    expect(clipboardReadText).toHaveBeenCalledOnce();
+    expect(clipboardReadSupportedUrl).not.toHaveBeenCalled();
+  });
+
   it("focuses the link field and explains how to paste manually", async () => {
     render(
       <UrlBar

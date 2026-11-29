@@ -1,4 +1,4 @@
-import { useState } from "react";
+import { useEffect, useState } from "react";
 import { Outlet, createFileRoute, useLocation } from "@tanstack/react-router";
 import AppSidebar, { SidebarNav } from "@/components/shell/app-sidebar.tsx";
 import TopBar from "@/components/shell/top-bar.tsx";
@@ -7,9 +7,13 @@ import MediaLibrarySidebar from "@/components/shell/media-library-sidebar.tsx";
 import HistorySettingsSidebar from "@/components/shell/history-settings-sidebar.tsx";
 import Logo from "@/components/logo.tsx";
 import DownloadsProvider from "@/components/providers/downloads.tsx";
+import { NetworkStatusProvider } from "@/components/providers/network-status.tsx";
+import { OfflineNotice } from "@/components/shell/backend-status.tsx";
+import AppLoadingScreen from "@/components/shell/app-loading-screen.tsx";
 import { useSettings } from "@/hooks/use-media-data.ts";
 import { useAuth } from "@/hooks/use-auth.ts";
 import { Sheet, SheetContent, SheetTitle } from "@/components/ui/sheet.tsx";
+import { registerAndroidBackHandler } from "@/lib/back-navigation.ts";
 
 export const Route = createFileRoute("/_app")({
   component: AppShell,
@@ -33,29 +37,27 @@ function AppShell() {
   const showHistorySidebar = ["/history", "/settings"].includes(pathname);
 
   if (!ready) {
-    return (
-      <div className="flex min-h-screen items-center justify-center bg-background p-6 text-sm text-muted-foreground">
-        Checking your sign-in session…
-      </div>
-    );
+    return <AppLoadingScreen />;
   }
 
   return (
-    <DownloadsProvider>
-      <AppLayoutShell
-        pathname={pathname}
-        density={density}
-        collapsed={collapsed}
-        onToggleCollapsed={() => setCollapsed((c) => !c)}
-        mobileOpen={mobileOpen}
-        onOpenMobileNav={() => setMobileOpen(true)}
-        onCloseMobileNav={() => setMobileOpen(false)}
-        isOverviewRoute={isOverviewRoute}
-        showQueueSidebar={showQueueSidebar}
-        showLibrarySidebar={showLibrarySidebar}
-        showHistorySidebar={showHistorySidebar}
-      />
-    </DownloadsProvider>
+    <NetworkStatusProvider>
+      <DownloadsProvider>
+        <AppLayoutShell
+          pathname={pathname}
+          density={density}
+          collapsed={collapsed}
+          onToggleCollapsed={() => setCollapsed((c) => !c)}
+          mobileOpen={mobileOpen}
+          onOpenMobileNav={() => setMobileOpen(true)}
+          onCloseMobileNav={() => setMobileOpen(false)}
+          isOverviewRoute={isOverviewRoute}
+          showQueueSidebar={showQueueSidebar}
+          showLibrarySidebar={showLibrarySidebar}
+          showHistorySidebar={showHistorySidebar}
+        />
+      </DownloadsProvider>
+    </NetworkStatusProvider>
   );
 }
 
@@ -84,6 +86,14 @@ function AppLayoutShell({
   showLibrarySidebar: boolean;
   showHistorySidebar: boolean;
 }) {
+  useEffect(() => {
+    if (!mobileOpen) return;
+    return registerAndroidBackHandler(() => {
+      onCloseMobileNav();
+      return true;
+    });
+  }, [mobileOpen, onCloseMobileNav]);
+
   const [storedPanelState, setStoredPanelState] = useState(() => ({
     pathname,
     queueOpen: showQueueSidebar,
@@ -148,6 +158,7 @@ function AppLayoutShell({
             })
           }
         />
+        <OfflineNotice />
         <main className="relative flex min-w-0 flex-1 overflow-hidden">
           <div className="relative min-w-0 flex-1 overflow-y-auto">
             <Outlet />

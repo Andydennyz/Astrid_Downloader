@@ -1,5 +1,5 @@
-import { useState } from "react";
-import { Download, Play, RotateCcw, Trash2 } from "lucide-react";
+import { useState, type ReactNode } from "react";
+import { Download, Heart, Play, RotateCcw, Trash2 } from "lucide-react";
 import { toast } from "sonner";
 import MediaPlayerDialog from "@/components/media-player-dialog.tsx";
 import { Button } from "@/components/ui/button.tsx";
@@ -8,6 +8,7 @@ import { useFileActions, useRemoveLibraryItem } from "@/hooks/use-media-data.ts"
 import { errorMessage } from "@/services/errors.ts";
 import { getServices, type LibraryItem } from "@/services/index.ts";
 import type { MediaPlaybackSource } from "@/services/types.ts";
+import { useAudioFavorites } from "@/hooks/use-audio-favorites.ts";
 import { buildRedownloadRequest, getHttpSourceUrl } from "../-lib/new-download.ts";
 
 export function MediaSourceLink({
@@ -28,12 +29,96 @@ export function MediaSourceLink({
   );
 }
 
+export function LibraryItemPreviewTrigger({
+  item,
+  children,
+  className,
+  audioQueue,
+  videoQueue,
+}: {
+  item: LibraryItem;
+  children: ReactNode;
+  className: string;
+  audioQueue?: LibraryItem[];
+  videoQueue?: LibraryItem[];
+}) {
+  const [previewSource, setPreviewSource] = useState<MediaPlaybackSource | null>(null);
+  const { open } = useFileActions();
+
+  const play = async () => {
+    const source = await open(item.id, item.filename, item.filePath);
+    if (source) {
+      setPreviewSource({
+        ...source,
+        playbackId: item.id,
+        sourceUrl: item.sourceUrl,
+        creator: item.creator,
+        thumbnailUrl: item.thumbnailUrl,
+      });
+    }
+  };
+
+  return (
+    <>
+      <button
+        type="button"
+        aria-label={`${item.kind === "audio" ? "Play" : "Watch"} ${item.title}`}
+        className={className}
+        onClick={() => void play()}
+      >
+        {children}
+      </button>
+      {previewSource && (
+        <MediaPlayerDialog
+          source={previewSource}
+          audioQueue={audioQueue}
+          videoQueue={videoQueue}
+          onClose={() => setPreviewSource(null)}
+        />
+      )}
+    </>
+  );
+}
+
+export function AudioFavoriteButton({ item }: { item: LibraryItem }) {
+  const { favorites, error, toggle } = useAudioFavorites();
+  const isFavorite = favorites.includes(item.id);
+
+  return (
+    <div className="flex items-center gap-1">
+      <Button
+        type="button"
+        variant="ghost"
+        size="icon-sm"
+        aria-label={
+          isFavorite
+            ? `Remove ${item.title} from favorites`
+            : `Add ${item.title} to favorites`
+        }
+        aria-pressed={isFavorite}
+        onClick={() => toggle(item.id)}
+      >
+        <Heart className={isFavorite ? "fill-current text-rose-500" : ""} />
+      </Button>
+      {error && (
+        <span role="alert" className="sr-only">
+          {error}
+        </span>
+      )}
+    </div>
+  );
+}
+
 export default function LibraryItemActions({
   item,
   layout,
+  audioQueue,
+  videoQueue,
 }: {
   item: LibraryItem;
   layout: "grid" | "list";
+  audioQueue?: LibraryItem[];
+  videoQueue?: LibraryItem[];
 }) {
   const [previewSource, setPreviewSource] = useState<MediaPlaybackSource | null>(null);
   const { open, download } = useFileActions();
@@ -73,7 +158,15 @@ export default function LibraryItemActions({
           className={layout === "grid" ? "min-w-0" : "min-w-0 flex-1"}
           onClick={async () => {
             const source = await open(item.id, item.filename, item.filePath);
-            if (source) setPreviewSource(source);
+            if (source) {
+              setPreviewSource({
+                ...source,
+                playbackId: item.id,
+                sourceUrl: item.sourceUrl,
+                creator: item.creator,
+                thumbnailUrl: item.thumbnailUrl,
+              });
+            }
           }}
         >
           <Play />
@@ -119,6 +212,8 @@ export default function LibraryItemActions({
       {previewSource && (
         <MediaPlayerDialog
           source={previewSource}
+          audioQueue={audioQueue}
+          videoQueue={videoQueue}
           onClose={() => setPreviewSource(null)}
         />
       )}

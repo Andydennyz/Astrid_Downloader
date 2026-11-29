@@ -1,6 +1,6 @@
 import { useMemo, useState } from "react";
 import { createFileRoute, Link } from "@tanstack/react-router";
-import { Copy, FolderOpen, Search, Trash2 } from "lucide-react";
+import { Copy, FolderOpen, Play, Search, Trash2 } from "lucide-react";
 import { PageContainer, Panel } from "@/components/layout.tsx";
 import MediaPlayerDialog from "@/components/media-player-dialog.tsx";
 import ViewModeToggle, { type ViewMode } from "@/components/view-mode-toggle.tsx";
@@ -18,17 +18,33 @@ export const Route = createFileRoute("/_app/completed")({
 
 type SortMode = "newest" | "oldest" | "size" | "title";
 
-function LibraryCard({ item, onOpen, onCopy, onRemove }: {
+export function CompletedLibraryCard({ item, onOpen, onCopy, onRemove }: {
   item: LibraryItem;
-  onOpen: (id: string, filename: string, path?: string) => void;
+  onOpen: (item: LibraryItem) => void;
   onCopy: (filename: string) => void;
   onRemove: (item: LibraryItem) => void;
 }) {
   return (
     <div className="group overflow-hidden rounded-2xl border border-border bg-card/70">
       <div className="relative h-48 overflow-hidden">
-        <img src={item.thumbnailUrl} alt={item.title} loading="lazy" decoding="async" className="h-full w-full object-cover transition-transform duration-500 group-hover:scale-105" />
-        <div className="absolute inset-x-0 top-0 flex items-center justify-between bg-gradient-to-b from-black/50 to-transparent px-3 py-2 text-[10px] text-white">
+        <button
+          type="button"
+          aria-label={`${item.kind === "video" ? "Watch" : "Play"} ${item.title}`}
+          className="group/poster relative block h-full w-full focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-primary"
+          onClick={() => onOpen(item)}
+        >
+          <img
+            src={item.thumbnailUrl}
+            alt=""
+            loading="lazy"
+            decoding="async"
+            className="h-full w-full object-cover transition-transform duration-500 group-hover/poster:scale-105"
+          />
+          <span className="pointer-events-none absolute inset-0 grid place-items-center bg-black/20 text-white transition group-hover/poster:bg-black/40 group-focus-visible/poster:bg-black/40">
+            <Play className="size-12 fill-current drop-shadow" />
+          </span>
+        </button>
+        <div className="pointer-events-none absolute inset-x-0 top-0 flex items-center justify-between bg-gradient-to-b from-black/50 to-transparent px-3 py-2 text-[10px] text-white">
           <span className="rounded-full bg-black/25 px-2 py-0.5 backdrop-blur-sm">{item.kind === "video" ? "Video" : "Audio"}</span>
           <span>{item.qualityLabel}</span>
         </div>
@@ -45,7 +61,7 @@ function LibraryCard({ item, onOpen, onCopy, onRemove }: {
           <span>{formatBytes(item.sizeBytes)}</span>
         </div>
         <div className="flex flex-wrap gap-2 pt-1">
-          <Button type="button" variant="outline" size="sm" className="flex-1" onClick={() => onOpen(item.id, item.filename, item.filePath)}>
+          <Button type="button" variant="outline" size="sm" className="flex-1" onClick={() => onOpen(item)}>
             Open
           </Button>
           <Button
@@ -81,9 +97,14 @@ function Page() {
   const { open, copyPath } = useFileActions();
   const removeItem = useRemoveLibraryItem();
 
-  const openMedia = async (id: string, filename: string, path?: string) => {
+  const openMedia = async (
+    id: string,
+    filename: string,
+    path?: string,
+    sourceUrl?: string,
+  ) => {
     const source = await open(id, filename, path);
-    if (source) setPlaybackSource(source);
+    if (source) setPlaybackSource({ ...source, playbackId: id, sourceUrl });
   };
 
   const visible = useMemo(() => {
@@ -105,6 +126,14 @@ function Page() {
     });
     return next;
   }, [kind, libraryQuery.data, query, sortBy]);
+  const audioQueue = useMemo(
+    () => visible.filter((item) => item.kind === "audio"),
+    [visible],
+  );
+  const videoQueue = useMemo(
+    () => visible.filter((item) => item.kind === "video"),
+    [visible],
+  );
 
   return (
     <PageContainer className="flex flex-col gap-5">
@@ -170,10 +199,12 @@ function Page() {
         ) : view === "grid" ? (
           <div className="grid gap-4 px-5 pb-5 md:grid-cols-2 2xl:grid-cols-3">
             {visible.map((item) => (
-              <LibraryCard
+              <CompletedLibraryCard
                 key={item.id}
                 item={item}
-                onOpen={(id, filename, path) => void openMedia(id, filename, path)}
+                onOpen={(item) =>
+                  void openMedia(item.id, item.filename, item.filePath, item.sourceUrl)
+                }
                 onCopy={copyPath}
                 onRemove={(item) => void removeItem(item)}
               />
@@ -183,7 +214,23 @@ function Page() {
           <div className="space-y-2 px-5 pb-5">
             {visible.map((item) => (
               <div key={item.id} className="flex items-center gap-3 rounded-2xl border border-border bg-card/60 p-3">
-                <img src={item.thumbnailUrl} alt={item.title} loading="lazy" decoding="async" className="h-16 w-16 rounded-xl object-cover" />
+                <button
+                  type="button"
+                  aria-label={`${item.kind === "video" ? "Watch" : "Play"} ${item.title}`}
+                  className="group/poster relative h-16 w-16 shrink-0 overflow-hidden rounded-xl focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-primary"
+                  onClick={() => void openMedia(item.id, item.filename, item.filePath, item.sourceUrl)}
+                >
+                  <img
+                    src={item.thumbnailUrl}
+                    alt=""
+                    loading="lazy"
+                    decoding="async"
+                    className="h-full w-full object-cover"
+                  />
+                  <span className="pointer-events-none absolute inset-0 grid place-items-center bg-black/20 text-white transition group-hover/poster:bg-black/40 group-focus-visible/poster:bg-black/40">
+                    <Play className="size-6 fill-current drop-shadow" />
+                  </span>
+                </button>
                 <div className="min-w-0 flex-1">
                   <div className="flex flex-wrap items-center justify-between gap-2">
                     <div className="min-w-0">
@@ -208,7 +255,7 @@ function Page() {
                   >
                     <FolderOpen className="size-3.5" />
                   </Button>
-                  <Button type="button" variant="outline" size="sm" onClick={() => void openMedia(item.id, item.filename, item.filePath)}>
+                  <Button type="button" variant="outline" size="sm" onClick={() => void openMedia(item.id, item.filename, item.filePath, item.sourceUrl)}>
                     Open
                   </Button>
                   <Button type="button" variant="ghost" size="sm" onClick={() => copyPath(item.filename)}>
@@ -226,6 +273,8 @@ function Page() {
       {playbackSource && (
         <MediaPlayerDialog
           source={playbackSource}
+          audioQueue={audioQueue}
+          videoQueue={videoQueue}
           onClose={() => setPlaybackSource(null)}
         />
       )}

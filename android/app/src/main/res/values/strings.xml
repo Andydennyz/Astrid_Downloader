@@ -4,4 +4,6 @@
     <string name="title_activity_main">MediaDock</string>
     <string name="package_name">com.mediadock.app</string>
     <string name="custom_url_scheme">com.mediadock.app</string>
+    <string name="media_playback_notification_channel">Media playback</string>
+    <string name="media_playback_notification_description">Playback controls for audio playing in MediaDock.</string>
 </resources>
