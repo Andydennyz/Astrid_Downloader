@@ -28,6 +28,22 @@ def test_root_endpoint() -> None:
     assert response.json()["service"] == "Astrid Downloader"
 
 
+def test_cors_preflight_allows_deployed_frontend() -> None:
+    response = client.options(
+        "/api/v1/health",
+        headers={
+            "Origin": "https://media-dock-astrid-downloader.workers.dev",
+            "Access-Control-Request-Method": "GET",
+            "Access-Control-Request-Headers": "authorization,x-guest-token",
+        },
+    )
+
+    assert response.status_code == 200
+    assert response.headers["access-control-allow-origin"] == (
+        "https://media-dock-astrid-downloader.workers.dev"
+    )
+
+
 @pytest.mark.asyncio
 async def test_readiness_endpoint_checks_database_dependencies_and_worker(
     monkeypatch: pytest.MonkeyPatch,

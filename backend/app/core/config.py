@@ -16,7 +16,10 @@ class Settings(BaseSettings):
     use_local_db: bool = Field(default=False, alias="USE_LOCAL_DB")
     supabase_jwt_secret: str = Field(default="", alias="SUPABASE_JWT_SECRET")
     secret_key: str = Field(default="development-secret-key", alias="SECRET_KEY")
-    frontend_url: str = Field(default="http://localhost:5173", alias="FRONTEND_URL")
+    frontend_url: str = Field(
+        default="https://media-dock-astrid-downloader.workers.dev",
+        alias="FRONTEND_URL",
+    )
     storage_path: str = Field(default="./storage", alias="STORAGE_PATH")
     storage_quota_bytes: int = Field(default=0, alias="STORAGE_QUOTA_BYTES", ge=0)
     download_max_retries: int = Field(default=2, alias="DOWNLOAD_MAX_RETRIES", ge=0)
