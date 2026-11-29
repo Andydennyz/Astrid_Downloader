@@ -33,6 +33,7 @@ import type {
 
 const DEFAULT_API_BASE = "/api/v1";
 const PRODUCTION_API_BASE = "https://astrid-downloader.ethiodeploy.app/api/v1";
+const FLY_API_BASE = "https://astrid-downloader-api.fly.dev/api/v1";
 const PLATFORM_HOSTS: ReadonlyArray<{
   platform: Platform;
   hosts: readonly string[];
@@ -68,10 +69,11 @@ function toApiBaseUrl() {
   ) {
     return DEFAULT_API_BASE;
   }
-  return (
-    normalized ||
-    (import.meta.env.DEV ? DEFAULT_API_BASE : PRODUCTION_API_BASE)
-  );
+  if (import.meta.env.DEV) return normalized || DEFAULT_API_BASE;
+  if (import.meta.env.VITE_BACKEND_PROVIDER?.toLowerCase() === "fly") {
+    return normalized || FLY_API_BASE;
+  }
+  return PRODUCTION_API_BASE;
 }
 
 function urlFor(path: string) {

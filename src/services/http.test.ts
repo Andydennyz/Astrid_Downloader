@@ -79,10 +79,20 @@ describe("HTTP service authentication", () => {
     );
   });
 
-  it("uses the EthioDeploy API by default in production", async () => {
+  it.each([
+    {
+      provider: "",
+      expectedBase: "https://astrid-downloader.ethiodeploy.app/api/v1",
+    },
+    {
+      provider: "fly",
+      expectedBase: "https://astrid-downloader-api.fly.dev/api/v1",
+    },
+  ])("uses $expectedBase in production", async ({ provider, expectedBase }) => {
     vi.stubEnv("DEV", false);
-    vi.stubEnv("VITE_API_BASE_URL", "");
+    vi.stubEnv("VITE_API_BASE_URL", "https://astrid-downloader-api.fly.dev/api/v1");
     vi.stubEnv("VITE_BACKEND_URL", "");
+    vi.stubEnv("VITE_BACKEND_PROVIDER", provider);
     getSupabaseSession.mockResolvedValue(null);
     const fetchMock = vi.fn().mockResolvedValue(
       new Response(
@@ -105,7 +115,7 @@ describe("HTTP service authentication", () => {
     await createHttpServices().media.analyze("https://example.com/media");
 
     expect(fetchMock).toHaveBeenCalledWith(
-      "https://astrid-downloader.ethiodeploy.app/api/v1/media/analyze",
+      `${expectedBase}/media/analyze`,
       expect.any(Object),
     );
   });
