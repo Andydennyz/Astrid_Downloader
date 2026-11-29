@@ -32,6 +32,7 @@ import type {
 } from "./types.ts";
 
 const DEFAULT_API_BASE = "/api/v1";
+const PRODUCTION_API_BASE = "https://astrid-downloader.ethiodeploy.app/api/v1";
 const PLATFORM_HOSTS: ReadonlyArray<{
   platform: Platform;
   hosts: readonly string[];
@@ -67,7 +68,10 @@ function toApiBaseUrl() {
   ) {
     return DEFAULT_API_BASE;
   }
-  return normalized || DEFAULT_API_BASE;
+  return (
+    normalized ||
+    (import.meta.env.DEV ? DEFAULT_API_BASE : PRODUCTION_API_BASE)
+  );
 }
 
 function urlFor(path: string) {

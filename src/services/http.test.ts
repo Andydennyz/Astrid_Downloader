@@ -79,6 +79,37 @@ describe("HTTP service authentication", () => {
     );
   });
 
+  it("uses the EthioDeploy API by default in production", async () => {
+    vi.stubEnv("DEV", false);
+    vi.stubEnv("VITE_API_BASE_URL", "");
+    vi.stubEnv("VITE_BACKEND_URL", "");
+    getSupabaseSession.mockResolvedValue(null);
+    const fetchMock = vi.fn().mockResolvedValue(
+      new Response(
+        JSON.stringify({
+          id: "media-1",
+          sourceUrl: "https://example.com/media",
+          platform: "other",
+          title: "Test media",
+          creator: "Test creator",
+          durationSec: 30,
+          thumbnailUrl: "",
+          uploadedAt: "2026-01-01T00:00:00Z",
+          formats: [],
+        }),
+        { status: 200, headers: { "Content-Type": "application/json" } },
+      ),
+    );
+    vi.stubGlobal("fetch", fetchMock);
+
+    await createHttpServices().media.analyze("https://example.com/media");
+
+    expect(fetchMock).toHaveBeenCalledWith(
+      "https://astrid-downloader.ethiodeploy.app/api/v1/media/analyze",
+      expect.any(Object),
+    );
+  });
+
   it("offers sign-in when a guest link is not supported", async () => {
     getSupabaseSession.mockResolvedValue(null);
     getGuestToken.mockReturnValue("guest-token");
