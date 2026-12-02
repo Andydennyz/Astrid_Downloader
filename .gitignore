@@ -42,6 +42,7 @@ tsconfig.tsbuildinfo
 # Cloudflare
 .wrangler
 .copilot-azure/
+/.ethiodeploy/
 
 # Shell placeholders
 /.bash_profile

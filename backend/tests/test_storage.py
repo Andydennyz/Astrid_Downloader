@@ -1,5 +1,7 @@
+import json
 from datetime import datetime, timedelta, timezone
 from pathlib import Path
+from uuid import uuid4
 
 from sqlalchemy import select
 from sqlalchemy.ext.asyncio import async_sessionmaker, create_async_engine
@@ -25,6 +27,8 @@ from app.services.storage import (
     cleanup_partial_output,
     resolve_destination,
     safe_filename,
+    transcode_input_path,
+    transcode_upload_path,
     user_storage_root,
 )
 
@@ -178,6 +182,16 @@ async def test_expired_guest_cleanup_removes_metadata_and_backend_media(
     media_file = user_storage_root(guest_id) / "Downloads" / "expired.mp4"
     media_file.parent.mkdir(parents=True)
     media_file.write_bytes(b"expired media")
+    transcode_job_id = str(uuid4())
+    transcode_file = transcode_input_path(guest_id, transcode_job_id, "mp4")
+    transcode_file.parent.mkdir(parents=True, exist_ok=True)
+    transcode_file.write_bytes(b"uploaded source")
+    partial_upload = transcode_upload_path(guest_id, transcode_job_id)
+    partial_upload.write_bytes(b"partial source")
+    compression_job_id = str(uuid4())
+    compression_file = transcode_input_path(guest_id, compression_job_id, "mp4")
+    compression_file.parent.mkdir(parents=True, exist_ok=True)
+    compression_file.write_bytes(b"uploaded compression source")
 
     async with sessions() as session:
         session.add(
@@ -196,6 +210,40 @@ async def test_expired_guest_cleanup_removes_metadata_and_backend_media(
                 destination="Downloads",
                 status="completed",
                 file_path=str(media_file),
+            )
+        )
+        session.add(
+            DownloadJob(
+                id=transcode_job_id,
+                user_id=guest_id,
+                source_url="",
+                title="Uploaded",
+                creator="Uploaded video",
+                destination=".",
+                status="failed",
+                selection_json=json.dumps(
+                    {
+                        "operation": "video-transcode",
+                        "inputExtension": "mp4",
+                    }
+                ),
+            )
+        )
+        session.add(
+            DownloadJob(
+                id=compression_job_id,
+                user_id=guest_id,
+                source_url="",
+                title="Uploaded for compression",
+                creator="Uploaded video",
+                destination=".",
+                status="failed",
+                selection_json=json.dumps(
+                    {
+                        "operation": "video-compression",
+                        "inputExtension": "mp4",
+                    }
+                ),
             )
         )
         session.add(
@@ -231,6 +279,9 @@ async def test_expired_guest_cleanup_removes_metadata_and_backend_media(
     await cleanup_expired_guest_sessions()
 
     assert not media_file.exists()
+    assert not transcode_file.exists()
+    assert not partial_upload.exists()
+    assert not compression_file.exists()
     async with sessions() as session:
         assert await session.get(User, guest_id) is None
         assert await session.get(DownloadJob, "expired-job") is None

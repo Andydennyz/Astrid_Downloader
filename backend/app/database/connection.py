@@ -2,8 +2,10 @@ from __future__ import annotations
 
 from collections.abc import AsyncGenerator
 from datetime import datetime, timedelta, timezone
+import json
 import logging
 from pathlib import Path
+import shutil
 import ssl
 
 from sqlalchemy import delete, select
@@ -12,8 +14,16 @@ from sqlalchemy.ext.asyncio import AsyncSession, async_sessionmaker, create_asyn
 from app.core.config import settings
 from app.database.base import Base
 from app.database.models import DownloadJob, HistoryItem, LibraryItem, User
-from app.services.storage import storage_root
-from app.services.storage import user_storage_root
+from app.services.storage import (
+    StorageError,
+    storage_root,
+    transcode_input_path,
+    transcode_upload_path,
+    hls_stream_root,
+    user_storage_root,
+    video_thumbnail_paths,
+    video_thumbnail_source_path,
+)
 
 logger = logging.getLogger(__name__)
 
@@ -107,6 +117,54 @@ async def cleanup_expired_guest_sessions() -> None:
                 )
             )
             paths = {path for (path,) in path_results.all() if path}
+            cleanup_failed = False
+            transcode_jobs = await session.execute(
+                select(DownloadJob.id, DownloadJob.selection_json).where(
+                    DownloadJob.user_id == user_id
+                )
+            )
+            for job_id, selection_json in transcode_jobs.all():
+                if not selection_json:
+                    continue
+                try:
+                    selection = json.loads(selection_json)
+                except json.JSONDecodeError:
+                    continue
+                if (
+                    not isinstance(selection, dict)
+                    or selection.get("operation")
+                    not in {
+                        "video-transcode",
+                        "video-compression",
+                        "audio-extraction",
+                        "gif-conversion",
+                        "hls-streaming",
+                    }
+                    or not isinstance(selection.get("inputExtension"), str)
+                ):
+                    continue
+                try:
+                    paths.add(
+                        str(
+                            transcode_input_path(
+                                user_id, job_id, selection["inputExtension"]
+                            )
+                        )
+                    )
+                    paths.add(str(transcode_upload_path(user_id, job_id)))
+                except StorageError:
+                    logger.warning(
+                        "Could not safely resolve expired guest transcode input",
+                        extra={
+                            "event": "guest.session.cleanup_failed",
+                            "user_id": user_id,
+                            "job_id": job_id,
+                        },
+                    )
+                    cleanup_failed = True
+                    break
+            if cleanup_failed:
+                continue
             for model in (LibraryItem, HistoryItem):
                 result = await session.execute(
                     select(model.file_path).where(
@@ -115,9 +173,34 @@ async def cleanup_expired_guest_sessions() -> None:
                     )
                 )
                 paths.update(path for (path,) in result.all() if path)
+            thumbnail_items = await session.execute(
+                select(LibraryItem.id).where(
+                    LibraryItem.user_id == user_id,
+                    LibraryItem.kind == "video",
+                )
+            )
+            for (library_id,) in thumbnail_items.all():
+                try:
+                    paths.update(
+                        str(path)
+                        for path in video_thumbnail_paths(user_id, library_id)
+                    )
+                    source_path = video_thumbnail_source_path(user_id, library_id)
+                    paths.add(str(source_path))
+                    paths.add(str(source_path.with_suffix(".uploading")))
+                except StorageError:
+                    logger.warning(
+                        "Could not safely resolve expired guest video thumbnails",
+                        extra={
+                            "event": "guest.session.cleanup_failed",
+                            "user_id": user_id,
+                            "library_id": library_id,
+                        },
+                    )
+                    cleanup_failed = True
+                    break
 
             user_root = user_storage_root(user_id)
-            cleanup_failed = False
             for raw_path in paths:
                 try:
                     managed_path = Path(raw_path).resolve()
@@ -131,6 +214,19 @@ async def cleanup_expired_guest_sessions() -> None:
                     cleanup_failed = True
                     break
             if cleanup_failed:
+                continue
+
+            try:
+                hls_root = hls_stream_root(user_id)
+                hls_root.relative_to(user_storage_root(user_id))
+                shutil.rmtree(hls_root, ignore_errors=False)
+            except FileNotFoundError:
+                pass
+            except (OSError, RuntimeError, StorageError, ValueError):
+                logger.exception(
+                    "Could not safely remove expired guest HLS streams",
+                    extra={"event": "guest.session.cleanup_failed", "user_id": user_id},
+                )
                 continue
 
             for model in (DownloadJob, LibraryItem, HistoryItem):

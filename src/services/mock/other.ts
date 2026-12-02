@@ -5,11 +5,16 @@ import type {
   SettingsService,
   StatsService,
 } from "@/services/contracts.ts";
-import { DEFAULT_SETTINGS, loadSettings, saveSettings } from "@/services/settings-storage.ts";
+import {
+  DEFAULT_SETTINGS,
+  loadSettings,
+  saveSettings,
+} from "@/services/settings-storage.ts";
 import type { ActivityPoint } from "@/services/types.ts";
 import { writeClipboardText } from "@/lib/clipboard.ts";
 import { DEFAULT_ROOT } from "./data.ts";
 import { delay, mockDb } from "./store.ts";
+import { ServiceError } from "@/services/errors.ts";
 
 export function createMockLibraryService(): LibraryService {
   return {
@@ -27,6 +32,30 @@ export function createMockLibraryService(): LibraryService {
     async remove(itemId) {
       await delay(150);
       mockDb.removeLibraryItem(itemId);
+    },
+    async regenerateThumbnails() {
+      throw new ServiceError(
+        "UNAVAILABLE",
+        "Video preview generation requires the online backend.",
+      );
+    },
+    async createGif() {
+      throw new ServiceError(
+        "UNAVAILABLE",
+        "GIF creation requires the online backend.",
+      );
+    },
+    async prepareHls() {
+      throw new ServiceError(
+        "UNAVAILABLE",
+        "HLS streaming requires the online backend.",
+      );
+    },
+    async getHlsPlaybackSource() {
+      throw new ServiceError(
+        "UNAVAILABLE",
+        "HLS streaming requires the online backend.",
+      );
     },
     subscribe: (listener) => mockDb.libraryChanged.subscribe(listener),
   };
@@ -72,7 +101,11 @@ export function createMockStatsService(): StatsService {
         const key = dayKey(d);
         // A gentle baseline wave so the chart reads as long-term usage.
         const wave = Math.round(3 + 2 * Math.sin(i / 2.3) + (i % 3));
-        byDay.set(key, { date: key, video: wave, audio: Math.max(1, wave - 2 + (i % 2)) });
+        byDay.set(key, {
+          date: key,
+          video: wave,
+          audio: Math.max(1, wave - 2 + (i % 2)),
+        });
       }
       for (const entry of history) {
         if (entry.status !== "completed") continue;
@@ -80,7 +113,8 @@ export function createMockStatsService(): StatsService {
         if (point) point[entry.kind] += 1;
       }
       const activity = [...byDay.values()];
-      const baseline = activity.reduce((s, p) => s + p.video + p.audio, 0) - history.length;
+      const baseline =
+        activity.reduce((s, p) => s + p.video + p.audio, 0) - history.length;
       const completed = history.filter((h) => h.status === "completed").length;
       return {
         totalDownloads: baseline + history.length,

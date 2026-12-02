@@ -3,10 +3,10 @@ package com.mediadock.app
 import android.content.Context
 import android.net.ConnectivityManager
 import android.net.NetworkCapabilities
-import android.net.NetworkInterface
 import android.net.LinkProperties
 import java.net.Inet4Address
 import java.net.InetAddress
+import java.net.NetworkInterface
 
 internal object LanAddress {
     fun getIpv4(context: Context): String? {

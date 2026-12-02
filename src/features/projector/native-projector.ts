@@ -24,6 +24,19 @@ type MediaDockProjectorPlugin = {
     mimeType: string;
     sha256: string;
   }>;
+  getRoomInfo(options: {
+    address: string;
+    port: number;
+    roomCode: string;
+  }): Promise<{
+    protocol: string;
+    protocolVersion: number;
+    roomId: string;
+    roomCode: string;
+    mediaId: string;
+    authRequired: boolean;
+    joinToken?: string;
+  }>;
   startDiscovery(options: { roomCode?: string }): Promise<{ discoveryEnabled: boolean }>;
   stopDiscovery(): Promise<void>;
   getDiscoveredRooms(): Promise<{

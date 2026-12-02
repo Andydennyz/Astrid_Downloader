@@ -15,6 +15,8 @@ import {
   FolderOpen,
   FolderInput,
   HardDrive,
+  Heart,
+  ListVideo,
   MoreVertical,
   Pencil,
   Play,
@@ -29,7 +31,7 @@ import { PageContainer, Panel } from "@/components/layout.tsx";
 import MediaPlayerDialog from "@/components/media-player-dialog.tsx";
 import MediaThumb from "@/components/media-thumb.tsx";
 import DataLoadError from "@/components/data-load-error.tsx";
-import { Button } from "@/components/ui/button.tsx";
+import { Button, buttonVariants } from "@/components/ui/button.tsx";
 import {
   Dialog,
   DialogContent,
@@ -44,6 +46,8 @@ import ViewModeToggle, {
 } from "@/components/view-mode-toggle.tsx";
 import { formatBytes, formatDuration } from "@/lib/format.ts";
 import { groupDeviceMediaByPath } from "@/lib/device-media-view.ts";
+import { loadPlaylists } from "@/services/playlist-storage.ts";
+import { useAudioFavorites } from "@/hooks/use-audio-favorites.ts";
 import {
   copyDeviceMedia,
   deleteDeviceMedia,
@@ -56,6 +60,7 @@ import {
   type DeviceMediaAccess,
   type DeviceMediaItem,
   type DeviceMediaKind,
+  type DeviceMediaSort,
 } from "@/services/device-media.ts";
 import type { MediaPlaybackSource, MediaQueueItem } from "@/services/types.ts";
 import { errorMessage } from "@/services/errors.ts";
@@ -82,6 +87,10 @@ export function DeviceMediaPage() {
     () => false,
   );
   const [kind, setKind] = useState<DeviceMediaKind>("video");
+  const [audioTab, setAudioTab] = useState<"songs" | "albums" | "playlist">(
+    "albums",
+  );
+  const [sortBy, setSortBy] = useState<DeviceMediaSort>("newest");
   const [viewMode, setViewMode] = useState<ViewMode>("grid");
   const [selectedFolder, setSelectedFolder] = useState<string | null>(null);
   const [access, setAccess] = useState<DeviceMediaAccess | null>(null);
@@ -100,11 +109,34 @@ export function DeviceMediaPage() {
   const [actionFilename, setActionFilename] = useState("");
   const [destinationPath, setDestinationPath] = useState("");
   const [actionBusy, setActionBusy] = useState(false);
+  const { favorites, error: favoriteError, toggle: toggleFavorite } =
+    useAudioFavorites();
+  const { playlists, playlistError } = useMemo(() => {
+    if (kind !== "audio" || audioTab !== "playlist") {
+      return { playlists: [], playlistError: null };
+    }
+    try {
+      return { playlists: loadPlaylists(), playlistError: null };
+    } catch (caughtError) {
+      return {
+        playlists: [],
+        playlistError:
+          caughtError instanceof Error
+            ? caughtError.message
+            : "Saved playlists could not be loaded.",
+      };
+    }
+  }, [audioTab, kind]);
   const loadMoreRef = useRef<HTMLDivElement>(null);
   const loadingPage = useRef(false);
 
   const loadPage = useCallback(
-    async (nextKind: DeviceMediaKind, nextOffset: number, append: boolean) => {
+    async (
+      nextKind: DeviceMediaKind,
+      nextOffset: number,
+      append: boolean,
+      nextSort = sortBy,
+    ) => {
       if (loadingPage.current) return;
       loadingPage.current = true;
       setLoading(true);
@@ -114,6 +146,7 @@ export function DeviceMediaPage() {
           kind: nextKind,
           offset: nextOffset,
           limit: PAGE_SIZE,
+          ...(nextKind === "audio" ? { sort: nextSort } : {}),
         });
         setItems((current) =>
           append ? [...current, ...page.items] : page.items,
@@ -127,7 +160,7 @@ export function DeviceMediaPage() {
         setLoading(false);
       }
     },
-    [],
+    [sortBy],
   );
 
   useEffect(() => {
@@ -135,14 +168,14 @@ export function DeviceMediaPage() {
     if (!sentinel || !hasMore || loading) return;
     const loadMore = () => {
       if (sentinel.getBoundingClientRect().top <= window.innerHeight + 240) {
-        void loadPage(kind, offset, true);
+        void loadPage(kind, offset, true, sortBy);
       }
     };
     if (typeof IntersectionObserver !== "undefined") {
       const observer = new IntersectionObserver(
         (entries) => {
           if (entries.some((entry) => entry.isIntersecting)) {
-            void loadPage(kind, offset, true);
+            void loadPage(kind, offset, true, sortBy);
           }
         },
         { rootMargin: "240px" },
@@ -157,7 +190,7 @@ export function DeviceMediaPage() {
       window.removeEventListener("scroll", loadMore);
       window.removeEventListener("resize", loadMore);
     };
-  }, [hasMore, kind, loadPage, loading, offset]);
+  }, [hasMore, kind, loadPage, loading, offset, sortBy]);
 
   const requestAccessAndLoad = useCallback(
     async (nextKind: DeviceMediaKind) => {
@@ -233,12 +266,24 @@ export function DeviceMediaPage() {
     () => groupDeviceMediaByPath(visible),
     [visible],
   );
+  const likedItems = useMemo(
+    () => visible.filter((item) => favorites.includes(item.id)),
+    [favorites, visible],
+  );
+  const showFolders = kind === "video" || audioTab === "albums";
   const selectedGroup = groupedItems.find(
     (group) => group.path === selectedFolder,
   );
   const audioQueue = useMemo(
-    () => visible.filter((item) => item.kind === "audio").map(toQueueItem),
-    [visible],
+    () =>
+      visible
+        .filter(
+          (item) =>
+            item.kind === "audio" &&
+            (audioTab !== "playlist" || favorites.includes(item.id)),
+        )
+        .map(toQueueItem),
+    [audioTab, favorites, visible],
   );
   const videoQueue = useMemo(
     () => visible.filter((item) => item.kind === "video").map(toQueueItem),
@@ -371,6 +416,21 @@ export function DeviceMediaPage() {
     if (access) void loadPage(nextKind, 0, false);
   };
 
+  const changeAudioTab = (nextTab: "songs" | "albums" | "playlist") => {
+    setAudioTab(nextTab);
+    setSelectedFolder(null);
+    setQuery("");
+  };
+
+  const changeSort = (nextSort: DeviceMediaSort) => {
+    setSortBy(nextSort);
+    setSelectedFolder(null);
+    setItems([]);
+    setOffset(0);
+    setHasMore(false);
+    void loadPage(kind, 0, false, nextSort);
+  };
+
   if (!isAndroid) {
     return (
       <PageContainer>
@@ -442,6 +502,35 @@ export function DeviceMediaPage() {
         </div>
       </div>
 
+      {kind === "audio" && (
+        <div
+          role="tablist"
+          aria-label="Audio library views"
+          className="flex w-fit max-w-full gap-1 overflow-x-auto rounded-full border border-border bg-card/70 p-1"
+        >
+          {(
+            [
+              ["songs", "Songs"],
+              ["albums", "Albums"],
+              ["playlist", "Playlist"],
+            ] as const
+          ).map(([tab, label]) => (
+            <Button
+              key={tab}
+              type="button"
+              size="sm"
+              variant={audioTab === tab ? "secondary" : "ghost"}
+              role="tab"
+              aria-selected={audioTab === tab}
+              onClick={() => changeAudioTab(tab)}
+            >
+              {tab === "playlist" && <ListVideo />}
+              {label}
+            </Button>
+          ))}
+        </div>
+      )}
+
       <Panel>
         <div className="flex flex-col gap-3 px-5 py-4 sm:flex-row sm:items-center">
           <div className="relative min-w-0 flex-1">
@@ -454,12 +543,44 @@ export function DeviceMediaPage() {
               className="h-10 w-full rounded-xl border border-border bg-background pr-3 pl-9 text-sm placeholder:text-muted-foreground/65 focus:border-primary"
             />
           </div>
+          {kind === "audio" && (
+            <label className="flex h-10 items-center gap-2 rounded-xl border border-border bg-background px-3 text-sm text-muted-foreground">
+              <span>Sort by</span>
+              <select
+                aria-label="Sort by"
+                value={sortBy}
+                disabled={loading}
+                onChange={(event) =>
+                  changeSort(event.target.value as DeviceMediaSort)
+                }
+                className="max-w-40 bg-transparent text-foreground outline-none"
+              >
+                <option value="newest">Newest date first</option>
+                <option value="oldest">Oldest date first</option>
+                <option value="largest">Largest first</option>
+                <option value="smallest">Smallest first</option>
+                <option value="name-asc">Name A → Z</option>
+                <option value="name-desc">Name Z → A</option>
+              </select>
+            </label>
+          )}
           {items.length > 0 && (
             <span className="text-sm text-muted-foreground">
-              {items.length} {kind === "audio" ? "tracks" : "videos"}
+              {items.length}{" "}
+              {kind === "audio"
+                ? audioTab === "albums"
+                  ? "tracks"
+                  : "songs"
+                : "videos"}
             </span>
           )}
         </div>
+
+        {kind === "audio" && favoriteError && (
+          <p role="alert" className="px-5 pb-3 text-sm text-destructive">
+            {favoriteError}
+          </p>
+        )}
 
         {error ? (
           <div className="px-5 pb-5">
@@ -495,7 +616,8 @@ export function DeviceMediaPage() {
               <Skeleton key={index} className="h-72 rounded-2xl" />
             ))}
           </div>
-        ) : visible.length === 0 ? (
+        ) : visible.length === 0 &&
+          !(kind === "audio" && audioTab === "playlist") ? (
           <div className="px-5 pb-6">
             <div className="rounded-2xl border border-dashed border-border bg-muted/20 px-4 py-10 text-center text-sm text-muted-foreground">
               {items.length === 0
@@ -505,7 +627,93 @@ export function DeviceMediaPage() {
           </div>
         ) : (
           <>
-            {selectedFolder === null ? (
+            {kind === "audio" && audioTab === "playlist" ? (
+              <div className="space-y-6 px-5 pb-5">
+                <section className="space-y-3">
+                  <div className="flex items-center justify-between gap-3">
+                    <div>
+                      <h3 className="font-semibold">Saved playlists</h3>
+                      <p className="text-xs text-muted-foreground">
+                        {playlists.length} saved playlists
+                      </p>
+                    </div>
+                    <a
+                      href="/playlists"
+                      className={buttonVariants({ size: "sm", variant: "outline" })}
+                    >
+                      <ListVideo />
+                      Manage playlists
+                    </a>
+                  </div>
+                  {playlistError ? (
+                    <p role="alert" className="text-sm text-destructive">
+                      {playlistError}
+                    </p>
+                  ) : playlists.length === 0 ? (
+                    <p className="rounded-xl border border-dashed border-border px-4 py-5 text-center text-sm text-muted-foreground">
+                      No saved playlists yet. Add one from Manage playlists.
+                    </p>
+                  ) : (
+                    <div className="grid gap-2 sm:grid-cols-2">
+                      {playlists.map((playlist) => (
+                        <a
+                          key={playlist.id}
+                          href="/playlists"
+                          className="flex min-w-0 items-center gap-3 rounded-xl border border-border bg-card/60 p-3 transition-colors hover:border-primary/40"
+                        >
+                          <span className="grid size-10 shrink-0 place-items-center rounded-lg bg-primary/10 text-primary">
+                            <ListVideo className="size-5" />
+                          </span>
+                          <span className="min-w-0">
+                            <span className="block truncate text-sm font-medium">
+                              {playlist.title}
+                            </span>
+                            <span className="block text-xs text-muted-foreground">
+                              {playlist.channels.length} channels
+                            </span>
+                          </span>
+                        </a>
+                      ))}
+                    </div>
+                  )}
+                </section>
+
+                <section className="space-y-3">
+                  <div className="flex items-center gap-2">
+                    <Heart className="size-4 text-rose-500" />
+                    <h3 className="font-semibold">Liked songs</h3>
+                    <span className="text-xs text-muted-foreground">
+                      {favorites.length}
+                    </span>
+                  </div>
+                  {likedItems.length === 0 ? (
+                    <p className="rounded-xl border border-dashed border-border px-4 py-5 text-center text-sm text-muted-foreground">
+                      Tap the heart on a song to add it here.
+                    </p>
+                  ) : (
+                    <div
+                      className={
+                        viewMode === "grid"
+                          ? "grid grid-cols-2 gap-3 sm:gap-4 md:grid-cols-3 2xl:grid-cols-4"
+                          : "flex flex-col gap-3"
+                      }
+                    >
+                      {likedItems.map((item) => (
+                        <DeviceMediaCard
+                          key={item.id}
+                          item={item}
+                          viewMode={viewMode}
+                          onOpen={openMedia}
+                          onActions={openActions}
+                          isFavorite
+                          onToggleFavorite={() => toggleFavorite(item.id)}
+                        />
+                      ))}
+                    </div>
+                  )}
+                </section>
+              </div>
+            ) : selectedFolder === null && showFolders ? (
               <div
                 className={
                   viewMode === "grid"
@@ -569,6 +777,26 @@ export function DeviceMediaPage() {
                   );
                 })}
               </div>
+            ) : selectedFolder === null ? (
+              <div
+                className={
+                  viewMode === "grid"
+                    ? "grid grid-cols-2 gap-3 px-4 pb-5 sm:gap-4 sm:px-5 md:grid-cols-3 2xl:grid-cols-4"
+                    : "flex flex-col gap-3 px-4 pb-5 sm:px-5"
+                }
+              >
+                {visible.map((item) => (
+                  <DeviceMediaCard
+                    key={item.id}
+                    item={item}
+                    viewMode={viewMode}
+                    onOpen={openMedia}
+                    onActions={openActions}
+                    isFavorite={favorites.includes(item.id)}
+                    onToggleFavorite={() => toggleFavorite(item.id)}
+                  />
+                ))}
+              </div>
             ) : (
               <>
                 <div className="flex flex-wrap items-center gap-2 px-4 pt-3 sm:px-5">
@@ -600,6 +828,8 @@ export function DeviceMediaPage() {
                         viewMode={viewMode}
                         onOpen={openMedia}
                         onActions={openActions}
+                        isFavorite={favorites.includes(item.id)}
+                        onToggleFavorite={() => toggleFavorite(item.id)}
                       />
                     ))}
                   </div>
@@ -815,11 +1045,15 @@ function DeviceMediaCard({
   viewMode,
   onOpen,
   onActions,
+  isFavorite,
+  onToggleFavorite,
 }: {
   item: DeviceMediaItem;
   viewMode: ViewMode;
   onOpen: (item: DeviceMediaItem) => void;
   onActions: (item: DeviceMediaItem) => void;
+  isFavorite: boolean;
+  onToggleFavorite: () => void;
 }) {
   const longPressTimer = useRef<number | null>(null);
   const longPressTriggered = useRef(false);
@@ -926,6 +1160,26 @@ function DeviceMediaCard({
           </span>
         </span>
       </div>
+      {item.kind === "audio" && (
+        <Button
+          type="button"
+          variant="secondary"
+          size="icon-sm"
+          aria-label={
+            isFavorite
+              ? `Remove ${item.title} from favorites`
+              : `Add ${item.title} to favorites`
+          }
+          aria-pressed={isFavorite}
+          className="absolute top-2 right-12 z-10 bg-background/90 shadow-md"
+          onClick={(event) => {
+            event.stopPropagation();
+            onToggleFavorite();
+          }}
+        >
+          <Heart className={isFavorite ? "fill-current text-rose-500" : ""} />
+        </Button>
+      )}
       <Button
         type="button"
         variant="secondary"

@@ -4,14 +4,17 @@ import {
   ArrowLeftRight,
   CheckCircle2,
   Clapperboard,
+  Film,
   History,
   HardDrive,
+  Image,
   LayoutDashboard,
   ListOrdered,
   ListVideo,
   PlusCircle,
   Play,
   MonitorPlay,
+  Minimize2,
   Settings,
 } from "lucide-react";
 import type { RoutePath } from "@/router.tsx";
@@ -40,6 +43,36 @@ export const NAV_SECTIONS: NavSection[] = [
         to: "/new",
         icon: PlusCircle,
         description: "Paste a link and pick a format",
+      },
+      {
+        label: "Video Converter",
+        to: "/converter",
+        icon: Film,
+        description: "Convert an uploaded video to a lower resolution",
+      },
+      {
+        label: "Video Compressor",
+        to: "/compressor",
+        icon: Minimize2,
+        description: "Reduce video size using H.264 encoding",
+      },
+      {
+        label: "Audio Extractor",
+        to: "/audio-extractor",
+        icon: AudioLines,
+        description: "Extract audio from an uploaded video",
+      },
+      {
+        label: "GIF Maker",
+        to: "/gif-maker",
+        icon: Image,
+        description: "Create a short animated GIF from a library video",
+      },
+      {
+        label: "HLS Streaming",
+        to: "/streaming",
+        icon: MonitorPlay,
+        description: "Prepare and play adaptive HLS video streams",
       },
       {
         label: "Direct Player",
@@ -131,6 +164,8 @@ const PAGE_TITLES: Partial<Record<RoutePath, string>> = {
   "/player": "Direct Player",
   "/device-media": "Device Media",
   "/playlists": "M3U Playlists",
+  "/gif-maker": "GIF Maker",
+  "/compressor": "Video Compressor",
 };
 
 export function findNav(pathname: string): NavItem | undefined {

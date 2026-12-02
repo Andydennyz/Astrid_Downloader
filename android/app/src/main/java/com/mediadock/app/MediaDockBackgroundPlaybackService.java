@@ -33,6 +33,7 @@ public class MediaDockBackgroundPlaybackService extends Service {
     private NotificationManager notificationManager;
     private String title = "MediaDock";
     private String artist = "";
+    private String artworkUrl = "";
     private double positionSeconds;
     private double durationSeconds;
     private boolean playing;
@@ -107,6 +108,7 @@ public class MediaDockBackgroundPlaybackService extends Service {
 
         title = valueOrDefault(intent.getStringExtra("title"), "MediaDock");
         artist = valueOrDefault(intent.getStringExtra("artist"), "");
+        artworkUrl = valueOrDefault(intent.getStringExtra("artworkUrl"), "");
         positionSeconds = Math.max(0, intent.getDoubleExtra("positionSeconds", 0));
         durationSeconds = Math.max(0, intent.getDoubleExtra("durationSeconds", 0));
         playing = intent.getBooleanExtra("isPlaying", false);
@@ -150,16 +152,18 @@ public class MediaDockBackgroundPlaybackService extends Service {
 
     private void updateMediaSession() {
         if (mediaSession == null) return;
-        MediaMetadata metadata = new MediaMetadata.Builder()
+        MediaMetadata.Builder metadata = new MediaMetadata.Builder()
             .putString(MediaMetadata.METADATA_KEY_TITLE, title)
             .putString(MediaMetadata.METADATA_KEY_ARTIST, artist)
             .putString(MediaMetadata.METADATA_KEY_ALBUM, "MediaDock")
             .putLong(
                 MediaMetadata.METADATA_KEY_DURATION,
                 (long) (durationSeconds * 1000)
-            )
-            .build();
-        mediaSession.setMetadata(metadata);
+            );
+        if (!artworkUrl.isEmpty()) {
+            metadata.putString(MediaMetadata.METADATA_KEY_ART_URI, artworkUrl);
+        }
+        mediaSession.setMetadata(metadata.build());
 
         long actions = PlaybackState.ACTION_PLAY
             | PlaybackState.ACTION_PAUSE

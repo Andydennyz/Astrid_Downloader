@@ -1,5 +1,5 @@
 import { useContext } from "react";
-import { act, render } from "@testing-library/react";
+import { act, render, screen } from "@testing-library/react";
 import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import type { DownloadJob } from "@/services/types.ts";
@@ -21,6 +21,7 @@ vi.mock("@/services/index.ts", () => ({
 }));
 
 import { DownloadsContext } from "@/hooks/use-downloads.ts";
+import { NetworkStatusContext } from "@/components/providers/network-status-context.ts";
 import DownloadsProvider from "./downloads.tsx";
 
 const originalVisibilityState = Object.getOwnPropertyDescriptor(
@@ -103,6 +104,56 @@ afterEach(() => {
 });
 
 describe("DownloadsProvider polling", () => {
+  it("notifies when the backend becomes unavailable and recovers", async () => {
+    list.mockResolvedValue([]);
+    const reportBackendReachable = vi.fn();
+    const queryClient = new QueryClient({
+      defaultOptions: { queries: { retry: false } },
+    });
+
+    function Probe() {
+      const value = useContext(DownloadsContext);
+      if (!value) throw new Error("Downloads context is missing.");
+      return (
+        <div>
+          {value.notifications.map((notification) => (
+            <p key={notification.id}>{notification.title}</p>
+          ))}
+        </div>
+      );
+    }
+
+    const renderWithBackend = (backendReachable: boolean) => (
+      <NetworkStatusContext
+        value={{
+          isOnline: true,
+          backendReachable,
+          reportBackendReachable,
+        }}
+      >
+        <QueryClientProvider client={queryClient}>
+          <DownloadsProvider>
+            <Probe />
+          </DownloadsProvider>
+        </QueryClientProvider>
+      </NetworkStatusContext>
+    );
+
+    const view = render(renderWithBackend(true));
+    await act(async () => {
+      await Promise.resolve();
+    });
+    expect(
+      screen.queryByText("Backend temporarily unavailable"),
+    ).not.toBeInTheDocument();
+
+    view.rerender(renderWithBackend(false));
+    expect(screen.getByText("Backend temporarily unavailable")).toBeVisible();
+
+    view.rerender(renderWithBackend(true));
+    expect(screen.getByText("Backend is back online")).toBeVisible();
+  });
+
   it("keeps live progress frequent and applies changed job data", async () => {
     list
       .mockResolvedValueOnce([createJob("downloading", 0.1)])
@@ -173,9 +224,7 @@ describe("DownloadsProvider polling", () => {
       ...createJob("completed"),
       filePath: "C:\\storage\\media-job-1.mp4",
     };
-    list
-      .mockResolvedValueOnce([queued])
-      .mockResolvedValue([completed]);
+    list.mockResolvedValueOnce([queued]).mockResolvedValue([completed]);
     saveCompletedFile.mockResolvedValue("media-job-1.mp4");
     renderDownloadsProbe([]);
 
@@ -201,9 +250,7 @@ describe("DownloadsProvider polling", () => {
       ...createJob("completed"),
       filePath: "C:\\storage\\media-job-1.mp4",
     };
-    list
-      .mockResolvedValueOnce([queued])
-      .mockResolvedValue([completed]);
+    list.mockResolvedValueOnce([queued]).mockResolvedValue([completed]);
     saveCompletedFile
       .mockRejectedValueOnce(new Error("Temporary transfer failure"))
       .mockResolvedValue("media-job-1.mp4");

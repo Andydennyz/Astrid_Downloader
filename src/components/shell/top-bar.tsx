@@ -67,7 +67,7 @@ export default function TopBar({
     .toUpperCase();
 
   return (
-    <header className="sticky top-0 z-30 flex h-16 shrink-0 items-center gap-3 border-b bg-background/75 px-4 backdrop-blur-xl md:px-6">
+    <header className="sticky top-0 z-30 flex h-16 shrink-0 items-center gap-2 border-b bg-background/75 px-3 backdrop-blur-xl sm:gap-3 sm:px-4 md:px-6">
       <Button
         variant="ghost"
         size="icon"
@@ -77,7 +77,7 @@ export default function TopBar({
       >
         <Menu />
       </Button>
-      <div className="min-w-0 shrink-0 md:w-56">
+      <div className="min-w-0 flex-1 md:flex-none md:w-56">
         <h1 className="truncate font-display text-[17px] font-semibold tracking-tight">
           {pageTitle(nav)}
         </h1>
@@ -90,15 +90,14 @@ export default function TopBar({
       <div className="hidden flex-1 justify-center md:flex">
         <SearchPalette />
       </div>
-      <div className="ml-auto flex items-center gap-1.5">
+      <div className="ml-auto flex shrink-0 items-center gap-1 sm:gap-1.5">
         {showSidePanelToggles && (
-          <>
+          <div className="hidden items-center gap-1.5 xl:flex">
             <Button
               variant="ghost"
               size="icon"
               aria-label="Toggle media library"
               onClick={onToggleLibrary}
-              className="xl:hidden"
             >
               <BookOpenText />
             </Button>
@@ -107,7 +106,6 @@ export default function TopBar({
               size="icon"
               aria-label="Toggle queue"
               onClick={onToggleQueue}
-              className="xl:hidden"
             >
               <ListOrdered />
             </Button>
@@ -116,14 +114,15 @@ export default function TopBar({
               size="icon"
               aria-label="Toggle history and settings"
               onClick={onToggleHistorySettings}
-              className="xl:hidden"
             >
               <History />
             </Button>
-          </>
+          </div>
         )}
         <BackendStatus />
-        <ActivityIndicator />
+        <div className="hidden sm:block">
+          <ActivityIndicator />
+        </div>
         <NotificationsMenu />
         <ThemeToggle />
         {user ? (
@@ -181,16 +180,18 @@ export default function TopBar({
           <Button
             variant="outline"
             size="sm"
+            className="px-2 sm:px-2.5"
             nativeButton={false}
             render={<Link to="/auth/sign-in" />}
           >
             <LogIn />
-            Sign in
+            <span>Sign in</span>
           </Button>
         )}
         <Button
           variant="ghost"
           size="icon"
+          className="hidden sm:inline-flex"
           aria-label="Settings"
           nativeButton={false}
           render={<Link to="/settings" />}

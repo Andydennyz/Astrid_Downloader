@@ -697,11 +697,9 @@ describe("MediaPlayer resume playback", () => {
     fireEvent.change(screen.getByRole("slider", { name: "Seek audio" }), {
       target: { value: "30" },
     });
-    fireEvent.change(
-      screen.getByRole("combobox", { name: "Audio play queue" }),
-      {
-        target: { value: "audio-track-2" },
-      },
+    fireEvent.click(screen.getByRole("button", { name: "Show audio queue" }));
+    fireEvent.click(
+      screen.getByRole("button", { name: /Next audio Test artist/ }),
     );
     fireEvent.click(screen.getByRole("button", { name: "Turn shuffle on" }));
     fireEvent.click(screen.getByRole("button", { name: "Repeat mode: off" }));
@@ -722,6 +720,109 @@ describe("MediaPlayer resume playback", () => {
     expect(
       screen.getByRole("button", { name: "Repeat mode: one" }),
     ).toBeVisible();
+  });
+
+  it("starts a newly loaded audio track automatically", () => {
+    const play = vi
+      .spyOn(HTMLMediaElement.prototype, "play")
+      .mockResolvedValue();
+    render(<MediaPlayer source={audioSource} />);
+
+    fireEvent.canPlay(screen.getByLabelText("Test audio"));
+
+    expect(play).toHaveBeenCalledOnce();
+  });
+
+  it("uses horizontal artwork swipes to navigate audio tracks", () => {
+    const onNavigateAudioTrack = vi.fn();
+    render(
+      <MediaPlayer
+        source={{
+          ...audioSource,
+          thumbnailUrl: "https://example.com/artwork.jpg",
+        }}
+        audioExpanded
+        onNavigateAudioTrack={onNavigateAudioTrack}
+      />,
+    );
+    const artwork = screen.getByRole("img", { name: "Test audio artwork" });
+
+    fireEvent.pointerDown(artwork, {
+      pointerId: 7,
+      button: 0,
+      clientX: 220,
+      clientY: 100,
+    });
+    fireEvent.pointerUp(artwork, {
+      pointerId: 7,
+      clientX: 100,
+      clientY: 110,
+    });
+
+    expect(onNavigateAudioTrack).toHaveBeenCalledWith(1);
+  });
+
+  it("shows matching lyrics automatically while the expanded player is open", async () => {
+    vi.spyOn(globalThis, "fetch").mockResolvedValue(
+      new Response(
+        JSON.stringify([
+          {
+            plainLyrics: "First lyric line\nSecond lyric line",
+            syncedLyrics: "[00:00.00]First lyric line\n[00:02.00]Second lyric line",
+          },
+        ]),
+        { status: 200, headers: { "Content-Type": "application/json" } },
+      ),
+    );
+    render(
+      <MediaPlayer
+        source={{ ...audioSource, creator: "Test artist" }}
+        audioExpanded
+      />,
+    );
+
+    expect(await screen.findByRole("region", { name: "Song lyrics" })).toHaveTextContent(
+      "First lyric line",
+    );
+    expect(globalThis.fetch).toHaveBeenCalledWith(
+      expect.stringContaining("track_name=Test+audio&artist_name=Test+artist"),
+      expect.any(Object),
+    );
+  });
+
+  it("offers a web search when the lyrics service finds no lyrics", async () => {
+    vi.spyOn(globalThis, "fetch").mockResolvedValue(
+      new Response(JSON.stringify([]), {
+        status: 200,
+        headers: { "Content-Type": "application/json" },
+      }),
+    );
+    render(
+      <MediaPlayer
+        source={{ ...audioSource, creator: "Test artist" }}
+        audioExpanded
+      />,
+    );
+
+    expect(await screen.findByText("No lyrics were found for this song.")).toBeVisible();
+    expect(
+      screen.getByRole("link", { name: "Search the web for lyrics" }),
+    ).toHaveAttribute("target", "_blank");
+  });
+
+  it("shows supplied album artwork in the audio player", () => {
+    render(
+      <MediaPlayer
+        source={{
+          ...audioSource,
+          thumbnailUrl: "data:image/jpeg;base64,cover",
+        }}
+      />,
+    );
+
+    expect(
+      screen.getByRole("img", { name: "Test audio artwork" }),
+    ).toHaveAttribute("src", "data:image/jpeg;base64,cover");
   });
 
   it("publishes Android audio playback and handles notification actions", async () => {

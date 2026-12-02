@@ -198,6 +198,7 @@ export function clearLocalHistory() {
 }
 
 export function historyEntryFromJob(job: DownloadJob): HistoryEntry | null {
+  if (job.request.selection.operation === "hls-streaming") return null;
   if (
     job.status !== "completed" &&
     job.status !== "failed" &&

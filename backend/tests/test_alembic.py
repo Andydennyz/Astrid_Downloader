@@ -4,7 +4,7 @@ import subprocess
 import sys
 
 from alembic.config import Config
-from sqlalchemy import create_engine, inspect, text
+from sqlalchemy import BigInteger, create_engine, inspect, text
 
 from app.database.migrations import sync_database_url
 
@@ -93,8 +93,23 @@ def test_fresh_database_migrates_to_head(tmp_path: Path) -> None:
 
     engine = create_engine(f"sqlite:///{database_file}")
     assert inspect(engine).has_table("users")
-    assert "attempt_count" in {
-        column["name"] for column in inspect(engine).get_columns("download_jobs")
+    inspector = inspect(engine)
+    download_columns = {
+        column["name"]: column["type"]
+        for column in inspector.get_columns("download_jobs")
+    }
+    assert "attempt_count" in download_columns
+    assert isinstance(download_columns["downloaded_bytes"], BigInteger)
+    assert isinstance(download_columns["total_bytes"], BigInteger)
+    for table in ("library_items", "history_items"):
+        size_type = next(
+            column["type"]
+            for column in inspector.get_columns(table)
+            if column["name"] == "size_bytes"
+        )
+        assert isinstance(size_type, BigInteger)
+    assert "thumbnail_generation_status" in {
+        column["name"] for column in inspector.get_columns("library_items")
     }
     engine.dispose()
 
@@ -108,6 +123,17 @@ def test_existing_app_schema_is_adopted_and_migrated_without_dropping_data(
     engine = create_engine(f"sqlite:///{database_file}")
     with engine.begin() as connection:
         connection.execute(text("INSERT INTO users (id, email, created_at) VALUES ('user-1', NULL, CURRENT_TIMESTAMP)"))
+        connection.execute(
+            text(
+                "INSERT INTO download_jobs "
+                "(id, user_id, source_url, title, creator, duration_sec, kind, "
+                "extension, quality_label, destination, status, progress, "
+                "downloaded_bytes, total_bytes, created_at) "
+                "VALUES ('large-job', 'user-1', '', 'Large file', 'Creator', "
+                "10, 'video', 'mp4', '720p', '.', 'completed', 1.0, "
+                "3000000000, 4000000000, CURRENT_TIMESTAMP)"
+            )
+        )
         connection.execute(text("DROP TABLE alembic_version"))
     engine.dispose()
 
@@ -115,12 +141,32 @@ def test_existing_app_schema_is_adopted_and_migrated_without_dropping_data(
 
     engine = create_engine(f"sqlite:///{database_file}")
     inspector = inspect(engine)
-    assert "attempt_count" in {
-        column["name"] for column in inspector.get_columns("download_jobs")
+    download_columns = {
+        column["name"]: column["type"]
+        for column in inspector.get_columns("download_jobs")
+    }
+    assert "attempt_count" in download_columns
+    assert isinstance(download_columns["downloaded_bytes"], BigInteger)
+    assert isinstance(download_columns["total_bytes"], BigInteger)
+    for table in ("library_items", "history_items"):
+        size_type = next(
+            column["type"]
+            for column in inspector.get_columns(table)
+            if column["name"] == "size_bytes"
+        )
+        assert isinstance(size_type, BigInteger)
+    assert "thumbnail_generation_status" in {
+        column["name"] for column in inspector.get_columns("library_items")
     }
     with engine.connect() as connection:
         assert connection.scalar(text("SELECT id FROM users")) == "user-1"
+        assert connection.scalar(
+            text("SELECT downloaded_bytes FROM download_jobs WHERE id = 'large-job'")
+        ) == 3000000000
+        assert connection.scalar(
+            text("SELECT total_bytes FROM download_jobs WHERE id = 'large-job'")
+        ) == 4000000000
         assert connection.scalar(text("SELECT version_num FROM alembic_version")) == (
-            "b6c01d7491a2"
+            "92f7c4c51d2a"
         )
     engine.dispose()

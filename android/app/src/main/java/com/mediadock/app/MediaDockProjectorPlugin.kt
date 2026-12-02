@@ -17,9 +17,12 @@ import fi.iki.elonen.NanoWSD
 import org.json.JSONObject
 import java.io.FileInputStream
 import java.io.IOException
+import java.net.HttpURLConnection
 import java.net.InetSocketAddress
 import java.net.DatagramPacket
 import java.net.DatagramSocket
+import java.net.URL
+import java.net.URLEncoder
 import java.security.MessageDigest
 import java.util.ArrayDeque
 import java.util.UUID
@@ -35,7 +38,7 @@ class MediaDockProjectorPlugin : Plugin() {
     private var discoveryThread: Thread? = null
     private var advertisementThread: Thread? = null
     private val discoveredRooms = ConcurrentHashMap<String, JSObject>()
-    private val fingerprintExecutor = Executors.newFixedThreadPool(2)
+    private val projectorIoExecutor = Executors.newFixedThreadPool(2)
 
     @PluginMethod
     fun getNetworkStatus(call: PluginCall) {
@@ -103,7 +106,7 @@ class MediaDockProjectorPlugin : Plugin() {
     @PluginMethod
     fun getMediaFingerprint(call: PluginCall) {
         val mediaId = requireText(call, "mediaId")
-        fingerprintExecutor.execute {
+        projectorIoExecutor.execute {
             try {
                 val cursor = context.contentResolver.query(
                     mediaUri(mediaId),
@@ -141,6 +144,82 @@ class MediaDockProjectorPlugin : Plugin() {
             } catch (error: Exception) {
                 call.reject("Could not fingerprint media.", error)
             }
+        }
+    }
+
+    @PluginMethod
+    fun getRoomInfo(call: PluginCall) {
+        val address = call.getString("address")?.trim().orEmpty()
+        val port = call.getInt("port") ?: -1
+        val roomCode = call.getString("roomCode")
+            ?.trim()
+            ?.uppercase(java.util.Locale.ROOT)
+            .orEmpty()
+        if (!isIpv4Address(address)) {
+            call.reject("Enter the host's local IPv4 address.")
+            return
+        }
+        if (port !in 1024..65535) {
+            call.reject("Enter a valid projector port.")
+            return
+        }
+        if (roomCode.isBlank()) {
+            call.reject("Enter the room code.")
+            return
+        }
+
+        projectorIoExecutor.execute {
+            var connection: HttpURLConnection? = null
+            try {
+                val encodedCode = URLEncoder.encode(roomCode, "UTF-8")
+                connection = URL(
+                    "http://$address:$port/projector/info?code=$encodedCode"
+                ).openConnection() as HttpURLConnection
+                connection.requestMethod = "GET"
+                connection.connectTimeout = 5000
+                connection.readTimeout = 5000
+                connection.useCaches = false
+
+                when (connection.responseCode) {
+                    HttpURLConnection.HTTP_UNAUTHORIZED -> {
+                        call.reject("The room code is invalid.")
+                        return@execute
+                    }
+                    429 -> {
+                        call.reject("Too many code attempts. Wait a minute and try again.")
+                        return@execute
+                    }
+                }
+                if (connection.responseCode !in 200..299) {
+                    call.reject("The host is unreachable or the room has expired.")
+                    return@execute
+                }
+
+                val body = connection.inputStream.bufferedReader(Charsets.UTF_8)
+                    .use { it.readText() }
+                val payload = JSONObject(body)
+                val result = JSObject()
+                val keys = payload.keys()
+                while (keys.hasNext()) {
+                    val key = keys.next()
+                    result.put(key, payload.get(key))
+                }
+                call.resolve(result)
+            } catch (error: Exception) {
+                call.reject(
+                    "Could not reach the projector host at $address:$port. Make sure both devices are on the same Wi-Fi network and the host room is open.",
+                    error
+                )
+            } finally {
+                connection?.disconnect()
+            }
+        }
+    }
+
+    private fun isIpv4Address(address: String): Boolean {
+        val parts = address.split(".")
+        return parts.size == 4 && parts.all { part ->
+            part.toIntOrNull()?.let { it in 0..255 } == true
         }
     }
 
@@ -383,12 +462,6 @@ private class ProjectorServer(
                     )
                 )
             }
-
-            private fun sameSecret(supplied: String?, expected: String): Boolean =
-                supplied != null && MessageDigest.isEqual(
-                    supplied.toByteArray(Charsets.UTF_8),
-                    expected.toByteArray(Charsets.UTF_8)
-                )
             val opaqueMediaId = uri.substringAfterLast("/")
             if (opaqueMediaId != mediaId) {
                 return withCors(
@@ -409,6 +482,12 @@ private class ProjectorServer(
             )
         )
     }
+
+    private fun sameSecret(supplied: String?, expected: String): Boolean =
+        supplied != null && MessageDigest.isEqual(
+            supplied.toByteArray(Charsets.UTF_8),
+            expected.toByteArray(Charsets.UTF_8)
+        )
 
     private fun withCors(response: NanoHTTPD.Response): NanoHTTPD.Response {
         response.addHeader("Access-Control-Allow-Origin", "*")

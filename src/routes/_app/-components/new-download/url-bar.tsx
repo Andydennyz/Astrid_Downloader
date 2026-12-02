@@ -8,6 +8,7 @@ import { Spinner } from "@/components/ui/spinner.tsx";
 import { PLATFORM_LABEL } from "@/lib/format.ts";
 import { cn } from "@/lib/utils.ts";
 import { getServices } from "@/services/index.ts";
+import type { Platform } from "@/services/types.ts";
 import { extractSharedMediaUrl } from "@/services/shared-media-link.ts";
 import { SAMPLE_LINKS } from "../../-lib/new-download.ts";
 
@@ -21,6 +22,48 @@ type UrlBarProps = {
 };
 
 const LAST_AUTO_PASTED_URL_KEY = "mediadock:last-auto-pasted-url";
+const SUPPORTED_PLATFORMS: Exclude<Platform, "other">[] = [
+  "youtube",
+  "vimeo",
+  "soundcloud",
+  "twitch",
+  "bandcamp",
+  "facebook",
+  "instagram",
+  "pinterest",
+  "tiktok",
+  "x",
+  "reddit",
+  "dailymotion",
+];
+const PLATFORM_MARK: Record<Exclude<Platform, "other">, string> = {
+  youtube: "▶",
+  vimeo: "v",
+  soundcloud: "≋",
+  twitch: "▣",
+  bandcamp: "b",
+  facebook: "f",
+  instagram: "◎",
+  pinterest: "P",
+  tiktok: "♪",
+  x: "𝕏",
+  reddit: "●",
+  dailymotion: "D",
+};
+const PLATFORM_COLOR: Record<Exclude<Platform, "other">, string> = {
+  youtube: "bg-[#ff0033] text-white",
+  vimeo: "bg-[#1ab7ea] text-white",
+  soundcloud: "bg-[#ff5500] text-white",
+  twitch: "bg-[#9146ff] text-white",
+  bandcamp: "bg-[#1da0c3] text-white",
+  facebook: "bg-[#0866ff] text-white",
+  instagram: "bg-gradient-to-br from-[#833ab4] via-[#e1306c] to-[#f77737] text-white",
+  pinterest: "bg-[#bd081c] text-white",
+  tiktok: "bg-[#111111] text-white",
+  x: "bg-[#111111] text-white",
+  reddit: "bg-[#ff4500] text-white",
+  dailymotion: "bg-[#0066dc] text-white",
+};
 
 function canAutoDetectClipboard() {
   return Capacitor.getPlatform() !== "android";
@@ -218,6 +261,40 @@ export default function UrlBar({
             {analyzing ? "Analyzing…" : "Analyze"}
           </Button>
         </div>
+      </div>
+
+      <div
+        role="group"
+        aria-label="Supported media sites"
+        className="space-y-2 px-1"
+      >
+        <p className="text-xs font-medium text-muted-foreground">
+          Analyze links from
+        </p>
+        <ul className="flex flex-wrap gap-x-4 gap-y-2">
+          {SUPPORTED_PLATFORMS.map((platform) => (
+            <li
+              key={platform}
+              title={PLATFORM_LABEL[platform]}
+              className="inline-flex items-center gap-1.5 text-xs text-muted-foreground"
+            >
+              <span
+                aria-hidden="true"
+                className={cn(
+                  "grid size-5 place-items-center rounded-md text-[11px] font-bold leading-none",
+                  PLATFORM_COLOR[platform],
+                )}
+              >
+                {PLATFORM_MARK[platform]}
+              </span>
+              {PLATFORM_LABEL[platform]}
+            </li>
+          ))}
+        </ul>
+        <p className="text-[11px] text-muted-foreground/80">
+          Availability depends on the link being public and supported by the
+          source site.
+        </p>
       </div>
 
       <div className="flex min-h-6 flex-wrap items-center justify-between gap-x-4 gap-y-2 px-1 text-[13px]">

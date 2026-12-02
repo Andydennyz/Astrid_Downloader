@@ -7,3 +7,8 @@ updates:
     allow:
       - dependency-name: yt-dlp
     open-pull-requests-limit: 2
+  - package-ecosystem: docker
+    directory: /backend
+    schedule:
+      interval: weekly
+    open-pull-requests-limit: 2

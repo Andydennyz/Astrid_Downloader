@@ -1,6 +1,7 @@
 import { spawnSync } from "node:child_process";
 import { dirname, resolve } from "node:path";
 import { fileURLToPath } from "node:url";
+import { bumpReleaseVersion } from "./release-version.mjs";
 
 const projectRoot = resolve(dirname(fileURLToPath(import.meta.url)), "..");
 const androidRoot = resolve(projectRoot, "android");
@@ -33,14 +34,14 @@ if (missingSigningVariables.length > 0) {
   );
 }
 
+const releaseVersion = bumpReleaseVersion(
+  resolve(androidRoot, "version.properties"),
+  process.env.MEDIADOCK_VERSION_BUMP || "patch",
+);
+console.log(
+  `Building release ${releaseVersion.versionName} (versionCode ${releaseVersion.versionCode}; ${releaseVersion.bumpType} bump).`,
+);
+
 run(isWindows ? "npm.cmd" : "npm", ["run", "build:android"], projectRoot);
-run(
-  isWindows ? "npx.cmd" : "npx",
-  ["cap", "sync", "android"],
-  projectRoot,
-);
-run(
-  isWindows ? "gradlew.bat" : "./gradlew",
-  ["assembleRelease"],
-  androidRoot,
-);
+run(isWindows ? "npx.cmd" : "npx", ["cap", "sync", "android"], projectRoot);
+run(isWindows ? "gradlew.bat" : "./gradlew", ["assembleRelease"], androidRoot);

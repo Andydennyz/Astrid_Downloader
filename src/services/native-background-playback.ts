@@ -16,6 +16,7 @@ export type NativeMediaActionEvent = {
 type PlaybackNotification = {
   title: string;
   artist?: string;
+  artworkUrl?: string;
   positionSeconds: number;
   durationSeconds: number;
   isPlaying: boolean;

@@ -2,6 +2,7 @@ import { useMemo, useState } from "react";
 import { createFileRoute } from "@tanstack/react-router";
 import { AudioLines, Heart, Play, Search } from "lucide-react";
 import { PageContainer, Panel } from "@/components/layout.tsx";
+import MediaThumb from "@/components/media-thumb.tsx";
 import ViewModeToggle from "@/components/view-mode-toggle.tsx";
 import DataLoadError from "@/components/data-load-error.tsx";
 import { Skeleton } from "@/components/ui/skeleton.tsx";
@@ -121,7 +122,12 @@ function Page() {
                   audioQueue={visible}
                   className="group relative h-48 w-full overflow-hidden focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-primary"
                 >
-                  <img src={item.thumbnailUrl} alt={item.title} loading="lazy" decoding="async" className="h-full w-full object-cover" />
+                  <MediaThumb
+                    src={item.thumbnailUrl}
+                    alt={item.title}
+                    kind="audio"
+                    className="h-full w-full aspect-auto"
+                  />
                   <span className="pointer-events-none absolute inset-0 grid place-items-center bg-black/20 text-white transition group-hover:bg-black/35 group-focus-visible:bg-black/35">
                     <Play className="size-12 fill-current drop-shadow" />
                   </span>
@@ -166,7 +172,12 @@ function Page() {
                   audioQueue={visible}
                   className="group relative h-16 w-full shrink-0 overflow-hidden rounded-xl focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-primary sm:w-20"
                 >
-                  <img src={item.thumbnailUrl} alt={item.title} loading="lazy" decoding="async" className="h-full w-full object-cover" />
+                  <MediaThumb
+                    src={item.thumbnailUrl}
+                    alt={item.title}
+                    kind="audio"
+                    className="h-full w-full aspect-auto"
+                  />
                   <span className="pointer-events-none absolute inset-0 grid place-items-center bg-black/20 text-white transition group-hover:bg-black/35 group-focus-visible:bg-black/35">
                     <Play className="size-6 fill-current drop-shadow" />
                   </span>

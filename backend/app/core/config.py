@@ -19,6 +19,9 @@ class Settings(BaseSettings):
     frontend_url: str = Field(default="http://localhost:5173", alias="FRONTEND_URL")
     storage_path: str = Field(default="./storage", alias="STORAGE_PATH")
     storage_quota_bytes: int = Field(default=0, alias="STORAGE_QUOTA_BYTES", ge=0)
+    max_video_upload_bytes: int = Field(
+        default=5_048_000_000, alias="MAX_VIDEO_UPLOAD_BYTES", ge=1
+    )
     download_max_retries: int = Field(default=2, alias="DOWNLOAD_MAX_RETRIES", ge=0)
     download_retry_backoff_seconds: float = Field(
         default=1.0, alias="DOWNLOAD_RETRY_BACKOFF_SECONDS", ge=0

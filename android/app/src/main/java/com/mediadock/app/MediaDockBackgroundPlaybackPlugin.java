@@ -68,6 +68,7 @@ public class MediaDockBackgroundPlaybackPlugin extends Plugin {
             .setAction(MediaDockBackgroundPlaybackService.ACTION_UPDATE)
             .putExtra("title", call.getString("title"))
             .putExtra("artist", call.getString("artist"))
+            .putExtra("artworkUrl", call.getString("artworkUrl"))
             .putExtra("positionSeconds", numberOrZero(call, "positionSeconds"))
             .putExtra("durationSeconds", numberOrZero(call, "durationSeconds"))
             .putExtra("isPlaying", playing)

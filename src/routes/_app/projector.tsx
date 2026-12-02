@@ -767,25 +767,27 @@ function JoinRoomView({
 
   useEffect(() => {
     let timer: number | null = null;
-    void MediaDockProjector.startDiscovery().then(() => {
-      timer = window.setInterval(() => {
-        void MediaDockProjector.getDiscoveredRooms().then((result) =>
-          setDiscovered(result.rooms),
-        ).catch((reason: unknown) =>
-          setError(
-            reason instanceof Error
-              ? reason.message
-              : "Nearby rooms could not be refreshed.",
-          ),
-        );
-      }, 1500);
-    }).catch((reason: unknown) =>
-      setError(
-        reason instanceof Error
-          ? reason.message
-          : "LAN room discovery could not start.",
-      ),
-    );
+    void MediaDockProjector.startDiscovery({})
+      .then(() => {
+        timer = window.setInterval(() => {
+          void MediaDockProjector.getDiscoveredRooms()
+            .then((result) => setDiscovered(result.rooms))
+            .catch((reason: unknown) =>
+              setError(
+                reason instanceof Error
+                  ? reason.message
+                  : "Nearby rooms could not be refreshed.",
+              ),
+            );
+        }, 1500);
+      })
+      .catch((reason: unknown) =>
+        setError(
+          reason instanceof Error
+            ? reason.message
+            : "LAN room discovery could not start.",
+        ),
+      );
     return () => {
       if (timer !== null) window.clearInterval(timer);
       void MediaDockProjector.stopDiscovery();
@@ -862,12 +864,15 @@ function JoinRoomView({
       if (!cleanAddress || !roomCode.trim()) {
         throw new Error("Enter the host IP address and room code.");
       }
-      const response = await fetch(
-        `http://${cleanAddress}:${port}/projector/info?code=${encodeURIComponent(roomCode.trim().toUpperCase())}`,
-      );
-      if (!response.ok)
-        throw new Error("The host is unreachable or the room has expired.");
-      const info = await response.json();
+      const portNumber = Number(port);
+      if (!Number.isInteger(portNumber) || portNumber < 1024 || portNumber > 65535) {
+        throw new Error("Enter a valid projector port.");
+      }
+      const info = await MediaDockProjector.getRoomInfo({
+        address: cleanAddress,
+        port: portNumber,
+        roomCode: roomCode.trim().toUpperCase(),
+      });
       if (info.protocol !== "mediadock-projector")
         throw new Error("Incompatible Projector protocol.");
       if (info.roomCode !== roomCode.trim().toUpperCase())
@@ -1031,7 +1036,7 @@ function JoinRoomView({
             </Button>
           </div>
           <div>
-            <div className="aspect-square overflow-hidden rounded-2xl border border-border bg-black">
+            <div className="relative aspect-square overflow-hidden rounded-2xl border border-border bg-black">
               {cameraOpen ? (
                 <video
                   ref={videoRef}
@@ -1048,7 +1053,24 @@ function JoinRoomView({
                 </div>
               )}
               <canvas ref={canvasRef} className="hidden" />
+              {cameraOpen && (
+                <div
+                  className="pointer-events-none absolute inset-[12%] rounded-2xl border border-primary/70 shadow-[0_0_0_999px_rgb(0_0_0/0.18)]"
+                  aria-hidden="true"
+                >
+                  <span className="qr-scan-line absolute inset-x-1 top-0 h-0.5 bg-primary shadow-[0_0_12px_3px_rgb(45_212_191/0.65)]" />
+                  <span className="absolute -left-px -top-px size-7 rounded-tl-xl border-t-[3px] border-l-[3px] border-primary" />
+                  <span className="absolute -right-px -top-px size-7 rounded-tr-xl border-t-[3px] border-r-[3px] border-primary" />
+                  <span className="absolute -bottom-px -left-px size-7 rounded-bl-xl border-b-[3px] border-l-[3px] border-primary" />
+                  <span className="absolute -right-px -bottom-px size-7 rounded-br-xl border-r-[3px] border-b-[3px] border-primary" />
+                </div>
+              )}
             </div>
+            {cameraOpen && (
+              <p className="mt-2 text-center text-xs text-muted-foreground" role="status">
+                Scanning for a MediaDock room QR code…
+              </p>
+            )}
             <Button
               variant="outline"
               onClick={cameraOpen ? stopCamera : () => void openCamera()}
@@ -1179,9 +1201,7 @@ function RoomView({
   const streamUrl = `http://${room.hostAddress}:${room.port}/projector/media/${encodeURIComponent(room.media.mediaId)}?${new URLSearchParams(
     {
       token: room.token,
-      ...(room.settings.password
-        ? { password: room.settings.password }
-        : {}),
+      ...(room.settings.password ? { password: room.settings.password } : {}),
     },
   )}`;
   const isHost = room.participants[0]?.role === "host";

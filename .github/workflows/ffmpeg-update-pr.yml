@@ -1,0 +1,66 @@
+name: Backend media dependency updates
+
+on:
+  schedule:
+    - cron: "17 9 * * 1"
+  workflow_dispatch:
+
+permissions:
+  contents: write
+  pull-requests: write
+
+jobs:
+  update-ffmpeg:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          ref: version/android-apk-supabase
+      - name: Find the latest Debian FFmpeg package
+        id: candidate
+        shell: bash
+        run: |
+          version="$(docker run --pull=always --rm python:3.13-slim-trixie sh -ec '
+            apt-get update -qq
+            apt-cache policy ffmpeg | awk "/Candidate:/ { print \$2; exit }"
+          ')"
+          if [ -z "$version" ] || [ "$version" = "(none)" ]; then
+            echo "Could not resolve the current FFmpeg package version." >&2
+            exit 1
+          fi
+          current="$(cat backend/ffmpeg-version.txt)"
+          printf '%s\n' "$version" > backend/ffmpeg-version.txt
+          if [ "$current" = "$version" ]; then
+            echo "changed=false" >> "$GITHUB_OUTPUT"
+          else
+            echo "changed=true" >> "$GITHUB_OUTPUT"
+            echo "version=$version" >> "$GITHUB_OUTPUT"
+          fi
+      - name: Set up Python
+        if: steps.candidate.outputs.changed == 'true'
+        uses: actions/setup-python@v5
+        with:
+          python-version: "3.13"
+          cache: pip
+          cache-dependency-path: backend/requirements.txt
+      - name: Test the dependency candidate
+        if: steps.candidate.outputs.changed == 'true'
+        run: |
+          python -m pip install -r backend/requirements.txt
+          python -m pip check
+          python -m pytest backend/tests
+          docker build --pull --tag astrid-downloader-backend:ffmpeg-update backend
+      - name: Open a review-required pull request
+        if: steps.candidate.outputs.changed == 'true'
+        uses: peter-evans/create-pull-request@v7
+        with:
+          token: ${{ secrets.GITHUB_TOKEN }}
+          base: version/android-apk-supabase
+          branch: automation/ffmpeg-version
+          delete-branch: true
+          commit-message: "chore(deps): update backend media support"
+          title: "chore(deps): update backend media support"
+          body: |
+            Updates the pinned Debian media-processing package to `${{ steps.candidate.outputs.version }}`.
+
+            The candidate passed the backend test suite and a Docker image build before this pull request was opened. Review and merge manually; this workflow never auto-merges or deploys.

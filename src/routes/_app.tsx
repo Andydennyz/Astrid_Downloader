@@ -1,4 +1,4 @@
-import { useEffect, useState } from "react";
+import { useEffect, useState, useSyncExternalStore } from "react";
 import { Outlet, createFileRoute, useLocation } from "@tanstack/react-router";
 import AppSidebar, { SidebarNav } from "@/components/shell/app-sidebar.tsx";
 import TopBar from "@/components/shell/top-bar.tsx";
@@ -10,6 +10,11 @@ import DownloadsProvider from "@/components/providers/downloads.tsx";
 import { NetworkStatusProvider } from "@/components/providers/network-status.tsx";
 import { OfflineNotice } from "@/components/shell/backend-status.tsx";
 import AppLoadingScreen from "@/components/shell/app-loading-screen.tsx";
+import { PersistentAudioPlayer } from "@/components/media-player-dialog.tsx";
+import {
+  getAudioPlayerSession,
+  subscribeToAudioPlayerSession,
+} from "@/components/media-player-session.ts";
 import { useSettings } from "@/hooks/use-media-data.ts";
 import { useAuth } from "@/hooks/use-auth.ts";
 import { Sheet, SheetContent, SheetTitle } from "@/components/ui/sheet.tsx";
@@ -86,6 +91,12 @@ function AppLayoutShell({
   showLibrarySidebar: boolean;
   showHistorySidebar: boolean;
 }) {
+  const audioPlayerActive = useSyncExternalStore(
+    subscribeToAudioPlayerSession,
+    () => getAudioPlayerSession() !== null,
+    () => false,
+  );
+
   useEffect(() => {
     if (!mobileOpen) return;
     return registerAndroidBackHandler(() => {
@@ -122,7 +133,7 @@ function AppLayoutShell({
       >
         <SheetContent
           side="left"
-          className="w-72 gap-0 bg-sidebar p-0"
+          className="!w-[min(15rem,72vw)] gap-0 bg-sidebar p-0"
           showCloseButton={false}
         >
           <SheetTitle className="sr-only">Navigation</SheetTitle>
@@ -160,7 +171,11 @@ function AppLayoutShell({
         />
         <OfflineNotice />
         <main className="relative flex min-w-0 flex-1 overflow-hidden">
-          <div className="relative min-w-0 flex-1 overflow-y-auto">
+          <div
+            className={`relative min-w-0 flex-1 overflow-y-auto ${
+              audioPlayerActive ? "pb-72" : ""
+            }`}
+          >
             <Outlet />
           </div>
           <RouteSidebars
@@ -192,6 +207,7 @@ function AppLayoutShell({
           />
         </main>
       </div>
+      <PersistentAudioPlayer />
     </div>
   );
 }

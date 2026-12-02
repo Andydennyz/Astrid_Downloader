@@ -18,6 +18,7 @@ import android.content.SharedPreferences;
 import android.database.Cursor;
 import android.graphics.Bitmap;
 import android.graphics.BitmapFactory;
+import android.media.MediaMetadataRetriever;
 import android.media.MediaScannerConnection;
 import android.net.Uri;
 import android.os.Build;
@@ -284,6 +285,7 @@ public class MediaDockStoragePlugin extends Plugin {
         String kind = call.getString("kind", "all");
         Integer offsetValue = call.getInt("offset", 0);
         Integer limitValue = call.getInt("limit", 30);
+        String sort = call.getString("sort", "newest");
         int offset = offsetValue == null ? 0 : offsetValue;
         int limit = limitValue == null ? 30 : limitValue;
         if (!kind.equals("all") && !kind.equals("audio") && !kind.equals("video")) {
@@ -292,6 +294,12 @@ public class MediaDockStoragePlugin extends Plugin {
         }
         if (offset < 0 || limit < 1 || limit > 100) {
             call.reject("The device media page is invalid.");
+            return;
+        }
+        if (!sort.equals("newest") && !sort.equals("oldest")
+            && !sort.equals("largest") && !sort.equals("smallest")
+            && !sort.equals("name-asc") && !sort.equals("name-desc")) {
+            call.reject("Choose a supported device media sort order.");
             return;
         }
 
@@ -311,19 +319,21 @@ public class MediaDockStoragePlugin extends Plugin {
                 List<DeviceMediaRow> rows = new ArrayList<>();
                 boolean hasMore = false;
                 if (includeVideo) {
-                    DeviceMediaPage page = queryDeviceMedia("video", offset, limit);
+                    DeviceMediaPage page = queryDeviceMedia("video", offset, limit, sort);
                     rows.addAll(page.rows);
                     hasMore = page.hasMore;
                 }
                 if (includeAudio) {
-                    DeviceMediaPage page = queryDeviceMedia("audio", offset, limit);
+                    DeviceMediaPage page = queryDeviceMedia("audio", offset, limit, sort);
                     rows.addAll(page.rows);
                     hasMore = hasMore || page.hasMore;
                 }
-                Collections.sort(
-                    rows,
-                    Comparator.comparingLong((DeviceMediaRow row) -> row.dateAdded).reversed()
-                );
+                if (kind.equals("all")) {
+                    Collections.sort(
+                        rows,
+                        Comparator.comparingLong((DeviceMediaRow row) -> row.dateAdded).reversed()
+                    );
+                }
                 JSArray items = new JSArray();
                 for (DeviceMediaRow row : rows) {
                     items.put(row.value);
@@ -850,7 +860,7 @@ public class MediaDockStoragePlugin extends Plugin {
         return hasFullVideoMediaPermission() || hasSelectedVideoPermission();
     }
 
-    private DeviceMediaPage queryDeviceMedia(String kind, int offset, int limit)
+    private DeviceMediaPage queryDeviceMedia(String kind, int offset, int limit, String sort)
         throws Exception {
         boolean video = kind.equals("video");
         Uri collection = video
@@ -883,7 +893,7 @@ public class MediaDockStoragePlugin extends Plugin {
             System.arraycopy(baseProjection, 0, projection, 0, baseProjection.length);
             projection[baseProjection.length] = MediaStore.MediaColumns.RELATIVE_PATH;
         }
-        Cursor cursor = queryMediaCursor(collection, projection, offset, limit + 1);
+        Cursor cursor = queryMediaCursor(collection, projection, offset, limit + 1, sort);
         if (cursor == null) {
             throw new IllegalStateException("Android could not read device media.");
         }
@@ -965,22 +975,52 @@ public class MediaDockStoragePlugin extends Plugin {
         Uri collection,
         String[] projection,
         int offset,
-        int limit
+        int limit,
+        String sort
     ) {
         ContentResolver resolver = getContext().getContentResolver();
+        String sortColumn;
+        String sortDirection;
+        switch (sort) {
+            case "oldest":
+                sortColumn = MediaStore.MediaColumns.DATE_ADDED;
+                sortDirection = "ASC";
+                break;
+            case "largest":
+                sortColumn = MediaStore.MediaColumns.SIZE;
+                sortDirection = "DESC";
+                break;
+            case "smallest":
+                sortColumn = MediaStore.MediaColumns.SIZE;
+                sortDirection = "ASC";
+                break;
+            case "name-asc":
+                sortColumn = MediaStore.MediaColumns.TITLE + " COLLATE LOCALIZED";
+                sortDirection = "ASC";
+                break;
+            case "name-desc":
+                sortColumn = MediaStore.MediaColumns.TITLE + " COLLATE LOCALIZED";
+                sortDirection = "DESC";
+                break;
+            case "newest":
+            default:
+                sortColumn = MediaStore.MediaColumns.DATE_ADDED;
+                sortDirection = "DESC";
+                break;
+        }
+        String sortOrder = sortColumn + " " + sortDirection;
         if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O) {
             Bundle queryArgs = new Bundle();
             queryArgs.putString(
                 ContentResolver.QUERY_ARG_SQL_SORT_ORDER,
-                MediaStore.MediaColumns.DATE_ADDED + " DESC"
+                sortOrder
             );
             queryArgs.putInt(ContentResolver.QUERY_ARG_LIMIT, limit);
             queryArgs.putInt(ContentResolver.QUERY_ARG_OFFSET, offset);
             return resolver.query(collection, projection, queryArgs, null);
         }
-        String sortOrder = MediaStore.MediaColumns.DATE_ADDED
-            + " DESC LIMIT " + limit + " OFFSET " + offset;
-        return resolver.query(collection, projection, null, null, sortOrder);
+        String pagedSortOrder = sortOrder + " LIMIT " + limit + " OFFSET " + offset;
+        return resolver.query(collection, projection, null, null, pagedSortOrder);
     }
 
     private static String cursorString(Cursor cursor, String column, String fallback) {
@@ -1013,19 +1053,28 @@ public class MediaDockStoragePlugin extends Plugin {
                         null
                     );
                 }
-            } else if (albumId >= 0) {
-                Uri albumArtUri = ContentUris.withAppendedId(
-                    Uri.parse("content://media/external/audio/albumart"),
-                    albumId
-                );
-                if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.Q) {
-                    bitmap = getContext().getContentResolver().loadThumbnail(
-                        albumArtUri,
-                        new Size(400, 400),
-                        null
+            } else {
+                if (albumId >= 0) {
+                    Uri albumArtUri = ContentUris.withAppendedId(
+                        Uri.parse("content://media/external/audio/albumart"),
+                        albumId
                     );
-                } else {
-                    bitmap = decodeAudioThumbnail(albumArtUri);
+                    try {
+                        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.Q) {
+                            bitmap = getContext().getContentResolver().loadThumbnail(
+                                albumArtUri,
+                                new Size(400, 400),
+                                null
+                            );
+                        } else {
+                            bitmap = decodeAudioThumbnail(albumArtUri);
+                        }
+                    } catch (Exception ignored) {
+                        bitmap = null;
+                    }
+                }
+                if (bitmap == null) {
+                    bitmap = getEmbeddedAudioThumbnail(mediaUri);
                 }
             }
             if (bitmap == null) return "";
@@ -1038,6 +1087,36 @@ public class MediaDockStoragePlugin extends Plugin {
             return "";
         } finally {
             if (bitmap != null) bitmap.recycle();
+        }
+    }
+
+    private Bitmap getEmbeddedAudioThumbnail(Uri mediaUri) throws Exception {
+        MediaMetadataRetriever retriever = new MediaMetadataRetriever();
+        try {
+            retriever.setDataSource(getContext(), mediaUri);
+            byte[] picture = retriever.getEmbeddedPicture();
+            if (picture == null || picture.length == 0) return null;
+
+            BitmapFactory.Options bounds = new BitmapFactory.Options();
+            bounds.inJustDecodeBounds = true;
+            BitmapFactory.decodeByteArray(picture, 0, picture.length, bounds);
+            int sampleSize = 1;
+            while (
+                bounds.outWidth / sampleSize > 480
+                    || bounds.outHeight / sampleSize > 480
+            ) {
+                sampleSize *= 2;
+            }
+            BitmapFactory.Options options = new BitmapFactory.Options();
+            options.inSampleSize = sampleSize;
+            return BitmapFactory.decodeByteArray(
+                picture,
+                0,
+                picture.length,
+                options
+            );
+        } finally {
+            retriever.release();
         }
     }
 

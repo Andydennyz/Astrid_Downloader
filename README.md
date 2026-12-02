@@ -86,13 +86,96 @@ which are intended to be visible to browsers. `SUPABASE_SERVICE_ROLE_KEY`,
 `DATABASE_URL`, `SUPABASE_JWT_SECRET`, and `SECRET_KEY` must remain in the
 backend settings file.
 
+## Video Converter
+
+The **Video Converter** accepts a video upload up to 5,048 MB and queues a
+background FFmpeg job for 1080p, 720p, 480p, or 360p MP4 output. It preserves
+aspect ratio, does not upscale smaller sources, and saves completed files using
+the device download destination configured in Settings. The backend Docker
+image includes FFmpeg and FFprobe.
+
+On an existing backend database, apply the Alembic migration before deploying
+this feature so file-size columns can store videos larger than 2 GB. From
+`backend\`, run `python -m alembic upgrade head` with the deployed database
+credentials. The
+`MAX_VIDEO_UPLOAD_BYTES` backend setting defaults to `5048000000`; if you
+override it, set `VITE_MAX_VIDEO_UPLOAD_BYTES` to the same value before building
+the app. Configure the hosting proxy to accept request bodies at least this
+large and allow enough persistent disk space for the source and converted
+output (approximately twice the upload size plus reserve space). If the backend
+deploys from `version/supabase-online`, merge the backend changes and migration
+into that branch before using the converter from the Android branch.
+
+## Video Compressor
+
+The **Video Compressor** accepts a video upload up to `MAX_VIDEO_UPLOAD_BYTES`
+and queues a background FFmpeg job that preserves the source resolution and
+encodes H.264 at CRF 28 with the `medium` preset and AAC audio. CRF 28 favors
+smaller output files, but compression results depend on the source; an already
+compressed video may not get smaller. The output MP4 is saved using the device
+download destination configured in Settings. The backend requires FFmpeg and
+FFprobe, sufficient temporary disk space, and hosting request limits that allow
+the configured upload size. Deploy the compression API and worker changes
+before using this feature from the Android app.
+
+## Audio Extractor
+
+The **Audio Extractor** accepts the same video upload limit and queues a
+background FFmpeg job to produce MP3, AAC (in an M4A container), WAV, FLAC, or
+OGG Vorbis audio. It selects the source's first audio stream and does not
+re-encode the video stream. Completed audio files use the device download
+destination configured in Settings. The EthioDeploy backend must include the
+audio-extraction API and worker changes before this feature can be used from the
+Android app; the same upload proxy and persistent-storage requirements as the
+Video Converter apply.
+
+## GIF Maker
+
+The **GIF Maker** uses a video already listed in the Video Library. Users choose
+a start time and a clip between 0.5 and 10 seconds; the backend renders an
+animated GIF at 12 fps and caps its width at 480 pixels. The completed GIF is
+saved using the device download destination configured in Settings. It
+re-uploads the selected local video to the backend, so the hosting proxy must
+allow multipart uploads up to `MAX_VIDEO_UPLOAD_BYTES` plus multipart overhead.
+The backend also needs temporary disk space for the uploaded source and enough
+additional space to write the GIF. Deploy the GIF API and worker changes before
+using this feature in the Android app.
+
+## HLS Streaming
+
+The **HLS Streaming** page prepares adaptive streams for videos in the Video
+Library. Backend-stored sources are encoded directly; device-only videos are
+uploaded first and must fit within `MAX_VIDEO_UPLOAD_BYTES`. The worker creates
+up to 360p, 480p, 720p, and 1080p H.264/AAC VOD renditions with six-second
+segments, omitting resolutions above the source. It caches the master playlist
+and segments under the user's managed `.hls` storage directory; these cached
+bytes count toward `STORAGE_QUOTA_BYTES` and appear in overview storage usage.
+Playback uses a private, one-hour ticket and does not expose backend file paths.
+Deploy the HLS API, worker, and guest-cleanup changes together. The backend
+needs FFmpeg/FFprobe, persistent storage, proxy upload limits for device-only
+videos, and enough free disk space for the source plus generated renditions.
+No database migration is required.
+
+## Video previews
+
+The backend generates three JPEG preview frames for each video library item,
+at 25%, 50%, and 75% of its duration. Existing videos are queued for a
+backfill by the thumbnail-status migration. For videos saved only on a device,
+the Video Library provides an upload action so the backend can temporarily
+process a copy; this copy is removed after preview generation. Apply all
+Alembic migrations with `python -m alembic upgrade head` before deploying, and
+ensure the hosting proxy accepts multipart uploads up to
+`MAX_VIDEO_UPLOAD_BYTES` plus multipart overhead. The backend needs temporary
+disk space for both the parsed upload and its managed copy.
+
 ## Android APK build
 
 From the repository root, configure the public frontend values
-`VITE_SUPABASE_URL`, `VITE_SUPABASE_PUBLISHABLE_KEY` (or
-`VITE_SUPABASE_ANON_KEY`), and `VITE_API_BASE_URL`. For Android,
-`VITE_API_BASE_URL` must be the absolute deployed API URL, such as
-`https://astrid-downloader-api.fly.dev/api/v1`.
+`VITE_SUPABASE_URL` and `VITE_SUPABASE_PUBLISHABLE_KEY` (or
+`VITE_SUPABASE_ANON_KEY`). Production Android builds default to
+`https://astrid-downloader.ethiodeploy.app/api/v1`; set `VITE_API_BASE_URL` to
+an absolute URL before building if using another backend. The backend CORS
+allowlist must include `https://localhost`, the Android WebView origin.
 
 For Android OAuth sign-in, add this exact URL to **Supabase Dashboard →
 Authentication → URL Configuration → Redirect URLs**:
@@ -160,6 +243,13 @@ this from the repository root:
 ```powershell
 npm run build:android:release
 ```
+
+Each run increments `versionCode` and the patch part of `versionName`, stored in
+`android\version.properties`. Commit that file so later builds continue from the
+same version. To make a minor or major release instead, set
+`MEDIADOCK_VERSION_BUMP` to `minor` or `major` in the build environment before
+running the command; the default is `patch`. Failed build attempts may leave a
+version number unused, which is safe for Android release numbering.
 
 Use JDK 21 (JDK 17 through 24 are supported by the current Gradle wrapper). For
 a signed release, set `MEDIADOCK_KEYSTORE_PATH`, `MEDIADOCK_STORE_PASSWORD`,

@@ -40,6 +40,30 @@ beforeEach(() => {
 });
 
 describe("UrlBar clipboard fallback", () => {
+  it("shows the supported media sites below the paste and analyze controls", () => {
+    render(
+      <UrlBar
+        url=""
+        onUrlChange={vi.fn()}
+        onAnalyze={vi.fn()}
+        onClear={vi.fn()}
+        analyzing={false}
+      />,
+    );
+
+    const supportedSites = screen.getByRole("group", {
+      name: "Supported media sites",
+    });
+    expect(supportedSites).toHaveTextContent(
+      /YouTube.*Vimeo.*SoundCloud.*Twitch.*Bandcamp.*Facebook.*Instagram.*Pinterest.*TikTok.*X.*Reddit.*Dailymotion/,
+    );
+    expect(
+      screen.getByText("Analyze links from").compareDocumentPosition(
+        screen.getByRole("button", { name: "Analyze" }),
+      ) & Node.DOCUMENT_POSITION_PRECEDING,
+    ).toBeTruthy();
+  });
+
   it("does not automatically analyze the same clipboard link after remounting", async () => {
     const url = "https://www.facebook.com/reel/12345/";
     const firstAnalyze = vi.fn();

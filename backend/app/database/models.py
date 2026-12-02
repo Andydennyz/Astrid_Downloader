@@ -2,7 +2,7 @@ from __future__ import annotations
 
 from datetime import datetime
 
-from sqlalchemy import DateTime, Float, ForeignKey, Integer, String, Text
+from sqlalchemy import BigInteger, DateTime, Float, ForeignKey, Integer, String, Text
 from sqlalchemy.orm import Mapped, mapped_column, relationship
 
 from app.database.base import Base
@@ -40,8 +40,8 @@ class DownloadJob(Base):
     status: Mapped[str] = mapped_column(String(64), default="queued", nullable=False)
     attempt_count: Mapped[int] = mapped_column(Integer, default=0, nullable=False)
     progress: Mapped[float] = mapped_column(Float, default=0.0, nullable=False)
-    downloaded_bytes: Mapped[int] = mapped_column(Integer, default=0, nullable=False)
-    total_bytes: Mapped[int | None] = mapped_column(Integer, nullable=True)
+    downloaded_bytes: Mapped[int] = mapped_column(BigInteger, default=0, nullable=False)
+    total_bytes: Mapped[int | None] = mapped_column(BigInteger, nullable=True)
     speed_bps: Mapped[int | None] = mapped_column(Integer, nullable=True)
     eta_sec: Mapped[int | None] = mapped_column(Integer, nullable=True)
     file_path: Mapped[str | None] = mapped_column(Text, nullable=True)
@@ -66,8 +66,11 @@ class LibraryItem(Base):
     kind: Mapped[str] = mapped_column(String(32), nullable=False)
     extension: Mapped[str] = mapped_column(String(32), nullable=False)
     quality_label: Mapped[str] = mapped_column(String(64), nullable=False)
-    size_bytes: Mapped[int] = mapped_column(Integer, default=0, nullable=False)
+    size_bytes: Mapped[int] = mapped_column(BigInteger, default=0, nullable=False)
     duration_sec: Mapped[int] = mapped_column(Integer, default=0, nullable=False)
+    thumbnail_generation_status: Mapped[str | None] = mapped_column(
+        String(24), nullable=True
+    )
     downloaded_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=datetime.utcnow, nullable=False)
 
     user: Mapped[User] = relationship(back_populates="library_items")
@@ -87,7 +90,7 @@ class HistoryItem(Base):
     extension: Mapped[str] = mapped_column(String(32), nullable=False)
     quality_label: Mapped[str] = mapped_column(String(64), nullable=False)
     duration_sec: Mapped[int] = mapped_column(Integer, default=0, nullable=False)
-    size_bytes: Mapped[int | None] = mapped_column(Integer, nullable=True)
+    size_bytes: Mapped[int | None] = mapped_column(BigInteger, nullable=True)
     file_path: Mapped[str | None] = mapped_column(Text, nullable=True)
     error: Mapped[str | None] = mapped_column(Text, nullable=True)
     timestamp: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=datetime.utcnow, nullable=False)

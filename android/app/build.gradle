@@ -1,6 +1,20 @@
 apply plugin: 'com.android.application'
 apply plugin: 'org.jetbrains.kotlin.android'
 
+def versionProperties = new Properties()
+def versionPropertiesFile = rootProject.file("version.properties")
+if (!versionPropertiesFile.isFile()) {
+    throw new IllegalStateException("Missing android/version.properties")
+}
+versionPropertiesFile.withInputStream { versionProperties.load(it) }
+
+def appVersionCode = versionProperties.getProperty("VERSION_CODE")
+def appVersionName = versionProperties.getProperty("VERSION_NAME")
+if (appVersionCode == null || !(appVersionCode ==~ /\d+/) ||
+        appVersionName == null || !(appVersionName ==~ /\d+\.\d+\.\d+/)) {
+    throw new IllegalStateException("android/version.properties must define VERSION_CODE and a VERSION_NAME in major.minor.patch format")
+}
+
 android {
     namespace = "com.mediadock.app"
     compileSdk = rootProject.ext.compileSdkVersion
@@ -8,8 +22,8 @@ android {
         applicationId "com.mediadock.app"
         minSdkVersion rootProject.ext.minSdkVersion
         targetSdkVersion rootProject.ext.targetSdkVersion
-        versionCode 1
-        versionName "1.0"
+        versionCode appVersionCode.toInteger()
+        versionName appVersionName
         testInstrumentationRunner "androidx.test.runner.AndroidJUnitRunner"
         aaptOptions {
              // Files and dirs to omit from the packaged assets dir, modified to accommodate modern web apps.
@@ -35,6 +49,14 @@ android {
             }
             minifyEnabled false
             proguardFiles getDefaultProguardFile('proguard-android-optimize.txt'), 'proguard-rules.pro'
+        }
+    }
+}
+
+android.applicationVariants.all { variant ->
+    if (variant.buildType.name == "release") {
+        variant.outputs.all {
+            outputFileName = "Media-dock.apk"
         }
     }
 }

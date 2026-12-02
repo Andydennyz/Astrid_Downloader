@@ -135,6 +135,9 @@
   html,
   body {
     height: 100%;
+    width: 100%;
+    max-width: 100%;
+    overflow-x: clip;
   }
 
   body {
@@ -193,10 +196,28 @@
   animation: download-progress-sweep 1.6s ease-in-out infinite;
 }
 
+@keyframes qr-scan-sweep {
+  0%,
+  100% {
+    top: 0;
+  }
+  50% {
+    top: calc(100% - 2px);
+  }
+}
+
+.qr-scan-line {
+  animation: qr-scan-sweep 1.8s ease-in-out infinite;
+}
+
 @media (prefers-reduced-motion: reduce) {
   .download-progress-indicator {
     animation: none;
     transform: translateX(120%);
+  }
+
+  .qr-scan-line {
+    animation: none;
   }
 }
 

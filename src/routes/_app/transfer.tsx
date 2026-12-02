@@ -290,8 +290,9 @@ function TransferPage() {
 
   const setReceiving = (enabled: boolean) =>
     run(async () => {
-      const notificationPermission =
-        enabled ? await transferNative.requestNotificationPermission() : null;
+      const notificationPermission = enabled
+        ? await transferNative.requestNotificationPermission()
+        : null;
       const next = await transferNative.setReceivingEnabled(enabled);
       setState(next);
       if (enabled && !notificationPermission?.granted) {
@@ -328,7 +329,9 @@ function TransferPage() {
       });
       setSelectedDevice(null);
       setPairingCode("");
-      toast.success(`Transfer request sent to ${target.name}.`);
+      toast(
+        `Connecting to ${target.name}. The receiver will be prompted after the secure connection is established.`,
+      );
     });
   };
 

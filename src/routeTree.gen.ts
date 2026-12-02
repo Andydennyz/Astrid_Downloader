@@ -12,8 +12,12 @@ import { Route as rootRouteImport } from './routes/__root'
 import { Route as AppRouteImport } from './routes/_app'
 import { Route as AppIndexRouteImport } from './routes/_app/index'
 import { Route as AppAudioRouteImport } from './routes/_app/audio'
+import { Route as AppAudioExtractorRouteImport } from './routes/_app/audio-extractor'
 import { Route as AppCompletedRouteImport } from './routes/_app/completed'
+import { Route as AppCompressorRouteImport } from './routes/_app/compressor'
+import { Route as AppConverterRouteImport } from './routes/_app/converter'
 import { Route as AppDeviceMediaRouteImport } from './routes/_app/device-media'
+import { Route as AppGifMakerRouteImport } from './routes/_app/gif-maker'
 import { Route as AppHistoryRouteImport } from './routes/_app/history'
 import { Route as AppNewRouteImport } from './routes/_app/new'
 import { Route as AppPlayerRouteImport } from './routes/_app/player'
@@ -21,6 +25,7 @@ import { Route as AppPlaylistsRouteImport } from './routes/_app/playlists'
 import { Route as AppProjectorRouteImport } from './routes/_app/projector'
 import { Route as AppQueueRouteImport } from './routes/_app/queue'
 import { Route as AppSettingsRouteImport } from './routes/_app/settings'
+import { Route as AppStreamingRouteImport } from './routes/_app/streaming'
 import { Route as AppTransferRouteImport } from './routes/_app/transfer'
 import { Route as AppVideoRouteImport } from './routes/_app/video'
 import { Route as AuthCallbackRouteImport } from './routes/auth/callback'
@@ -40,14 +45,34 @@ const AppAudioRoute = AppAudioRouteImport.update({
   path: '/audio',
   getParentRoute: () => AppRoute,
 } as any)
+const AppAudioExtractorRoute = AppAudioExtractorRouteImport.update({
+  id: '/audio-extractor',
+  path: '/audio-extractor',
+  getParentRoute: () => AppRoute,
+} as any)
 const AppCompletedRoute = AppCompletedRouteImport.update({
   id: '/completed',
   path: '/completed',
   getParentRoute: () => AppRoute,
 } as any)
+const AppCompressorRoute = AppCompressorRouteImport.update({
+  id: '/compressor',
+  path: '/compressor',
+  getParentRoute: () => AppRoute,
+} as any)
+const AppConverterRoute = AppConverterRouteImport.update({
+  id: '/converter',
+  path: '/converter',
+  getParentRoute: () => AppRoute,
+} as any)
 const AppDeviceMediaRoute = AppDeviceMediaRouteImport.update({
   id: '/device-media',
   path: '/device-media',
+  getParentRoute: () => AppRoute,
+} as any)
+const AppGifMakerRoute = AppGifMakerRouteImport.update({
+  id: '/gif-maker',
+  path: '/gif-maker',
   getParentRoute: () => AppRoute,
 } as any)
 const AppHistoryRoute = AppHistoryRouteImport.update({
@@ -85,6 +110,11 @@ const AppSettingsRoute = AppSettingsRouteImport.update({
   path: '/settings',
   getParentRoute: () => AppRoute,
 } as any)
+const AppStreamingRoute = AppStreamingRouteImport.update({
+  id: '/streaming',
+  path: '/streaming',
+  getParentRoute: () => AppRoute,
+} as any)
 const AppTransferRoute = AppTransferRouteImport.update({
   id: '/transfer',
   path: '/transfer',
@@ -109,8 +139,12 @@ const AuthSignInRoute = AuthSignInRouteImport.update({
 export interface FileRoutesByFullPath {
   '/': typeof AppIndexRoute
   '/audio': typeof AppAudioRoute
+  '/audio-extractor': typeof AppAudioExtractorRoute
   '/completed': typeof AppCompletedRoute
+  '/compressor': typeof AppCompressorRoute
+  '/converter': typeof AppConverterRoute
   '/device-media': typeof AppDeviceMediaRoute
+  '/gif-maker': typeof AppGifMakerRoute
   '/history': typeof AppHistoryRoute
   '/new': typeof AppNewRoute
   '/player': typeof AppPlayerRoute
@@ -118,6 +152,7 @@ export interface FileRoutesByFullPath {
   '/projector': typeof AppProjectorRoute
   '/queue': typeof AppQueueRoute
   '/settings': typeof AppSettingsRoute
+  '/streaming': typeof AppStreamingRoute
   '/transfer': typeof AppTransferRoute
   '/video': typeof AppVideoRoute
   '/auth/callback': typeof AuthCallbackRoute
@@ -125,8 +160,12 @@ export interface FileRoutesByFullPath {
 }
 export interface FileRoutesByTo {
   '/audio': typeof AppAudioRoute
+  '/audio-extractor': typeof AppAudioExtractorRoute
   '/completed': typeof AppCompletedRoute
+  '/compressor': typeof AppCompressorRoute
+  '/converter': typeof AppConverterRoute
   '/device-media': typeof AppDeviceMediaRoute
+  '/gif-maker': typeof AppGifMakerRoute
   '/history': typeof AppHistoryRoute
   '/new': typeof AppNewRoute
   '/player': typeof AppPlayerRoute
@@ -134,6 +173,7 @@ export interface FileRoutesByTo {
   '/projector': typeof AppProjectorRoute
   '/queue': typeof AppQueueRoute
   '/settings': typeof AppSettingsRoute
+  '/streaming': typeof AppStreamingRoute
   '/transfer': typeof AppTransferRoute
   '/video': typeof AppVideoRoute
   '/auth/callback': typeof AuthCallbackRoute
@@ -144,8 +184,12 @@ export interface FileRoutesById {
   __root__: typeof rootRouteImport
   '/_app': typeof AppRouteWithChildren
   '/_app/audio': typeof AppAudioRoute
+  '/_app/audio-extractor': typeof AppAudioExtractorRoute
   '/_app/completed': typeof AppCompletedRoute
+  '/_app/compressor': typeof AppCompressorRoute
+  '/_app/converter': typeof AppConverterRoute
   '/_app/device-media': typeof AppDeviceMediaRoute
+  '/_app/gif-maker': typeof AppGifMakerRoute
   '/_app/history': typeof AppHistoryRoute
   '/_app/new': typeof AppNewRoute
   '/_app/player': typeof AppPlayerRoute
@@ -153,6 +197,7 @@ export interface FileRoutesById {
   '/_app/projector': typeof AppProjectorRoute
   '/_app/queue': typeof AppQueueRoute
   '/_app/settings': typeof AppSettingsRoute
+  '/_app/streaming': typeof AppStreamingRoute
   '/_app/transfer': typeof AppTransferRoute
   '/_app/video': typeof AppVideoRoute
   '/auth/callback': typeof AuthCallbackRoute
@@ -164,8 +209,12 @@ export interface FileRouteTypes {
   fullPaths:
     | '/'
     | '/audio'
+    | '/audio-extractor'
     | '/completed'
+    | '/compressor'
+    | '/converter'
     | '/device-media'
+    | '/gif-maker'
     | '/history'
     | '/new'
     | '/player'
@@ -173,6 +222,7 @@ export interface FileRouteTypes {
     | '/projector'
     | '/queue'
     | '/settings'
+    | '/streaming'
     | '/transfer'
     | '/video'
     | '/auth/callback'
@@ -180,8 +230,12 @@ export interface FileRouteTypes {
   fileRoutesByTo: FileRoutesByTo
   to:
     | '/audio'
+    | '/audio-extractor'
     | '/completed'
+    | '/compressor'
+    | '/converter'
     | '/device-media'
+    | '/gif-maker'
     | '/history'
     | '/new'
     | '/player'
@@ -189,6 +243,7 @@ export interface FileRouteTypes {
     | '/projector'
     | '/queue'
     | '/settings'
+    | '/streaming'
     | '/transfer'
     | '/video'
     | '/auth/callback'
@@ -198,8 +253,12 @@ export interface FileRouteTypes {
     | '__root__'
     | '/_app'
     | '/_app/audio'
+    | '/_app/audio-extractor'
     | '/_app/completed'
+    | '/_app/compressor'
+    | '/_app/converter'
     | '/_app/device-media'
+    | '/_app/gif-maker'
     | '/_app/history'
     | '/_app/new'
     | '/_app/player'
@@ -207,6 +266,7 @@ export interface FileRouteTypes {
     | '/_app/projector'
     | '/_app/queue'
     | '/_app/settings'
+    | '/_app/streaming'
     | '/_app/transfer'
     | '/_app/video'
     | '/auth/callback'
@@ -243,6 +303,13 @@ declare module '@tanstack/react-router' {
       preLoaderRoute: typeof AppAudioRouteImport
       parentRoute: typeof AppRoute
     }
+    '/_app/audio-extractor': {
+      id: '/_app/audio-extractor'
+      path: '/audio-extractor'
+      fullPath: '/audio-extractor'
+      preLoaderRoute: typeof AppAudioExtractorRouteImport
+      parentRoute: typeof AppRoute
+    }
     '/_app/completed': {
       id: '/_app/completed'
       path: '/completed'
@@ -250,11 +317,32 @@ declare module '@tanstack/react-router' {
       preLoaderRoute: typeof AppCompletedRouteImport
       parentRoute: typeof AppRoute
     }
+    '/_app/compressor': {
+      id: '/_app/compressor'
+      path: '/compressor'
+      fullPath: '/compressor'
+      preLoaderRoute: typeof AppCompressorRouteImport
+      parentRoute: typeof AppRoute
+    }
+    '/_app/converter': {
+      id: '/_app/converter'
+      path: '/converter'
+      fullPath: '/converter'
+      preLoaderRoute: typeof AppConverterRouteImport
+      parentRoute: typeof AppRoute
+    }
     '/_app/device-media': {
       id: '/_app/device-media'
       path: '/device-media'
       fullPath: '/device-media'
       preLoaderRoute: typeof AppDeviceMediaRouteImport
+      parentRoute: typeof AppRoute
+    }
+    '/_app/gif-maker': {
+      id: '/_app/gif-maker'
+      path: '/gif-maker'
+      fullPath: '/gif-maker'
+      preLoaderRoute: typeof AppGifMakerRouteImport
       parentRoute: typeof AppRoute
     }
     '/_app/history': {
@@ -306,6 +394,13 @@ declare module '@tanstack/react-router' {
       preLoaderRoute: typeof AppSettingsRouteImport
       parentRoute: typeof AppRoute
     }
+    '/_app/streaming': {
+      id: '/_app/streaming'
+      path: '/streaming'
+      fullPath: '/streaming'
+      preLoaderRoute: typeof AppStreamingRouteImport
+      parentRoute: typeof AppRoute
+    }
     '/_app/transfer': {
       id: '/_app/transfer'
       path: '/transfer'
@@ -339,8 +434,12 @@ declare module '@tanstack/react-router' {
 
 interface AppRouteChildren {
   AppAudioRoute: typeof AppAudioRoute
+  AppAudioExtractorRoute: typeof AppAudioExtractorRoute
   AppCompletedRoute: typeof AppCompletedRoute
+  AppCompressorRoute: typeof AppCompressorRoute
+  AppConverterRoute: typeof AppConverterRoute
   AppDeviceMediaRoute: typeof AppDeviceMediaRoute
+  AppGifMakerRoute: typeof AppGifMakerRoute
   AppHistoryRoute: typeof AppHistoryRoute
   AppNewRoute: typeof AppNewRoute
   AppPlayerRoute: typeof AppPlayerRoute
@@ -348,6 +447,7 @@ interface AppRouteChildren {
   AppProjectorRoute: typeof AppProjectorRoute
   AppQueueRoute: typeof AppQueueRoute
   AppSettingsRoute: typeof AppSettingsRoute
+  AppStreamingRoute: typeof AppStreamingRoute
   AppTransferRoute: typeof AppTransferRoute
   AppVideoRoute: typeof AppVideoRoute
   AppIndexRoute: typeof AppIndexRoute
@@ -355,8 +455,12 @@ interface AppRouteChildren {
 
 const AppRouteChildren: AppRouteChildren = {
   AppAudioRoute: AppAudioRoute,
+  AppAudioExtractorRoute: AppAudioExtractorRoute,
   AppCompletedRoute: AppCompletedRoute,
+  AppCompressorRoute: AppCompressorRoute,
+  AppConverterRoute: AppConverterRoute,
   AppDeviceMediaRoute: AppDeviceMediaRoute,
+  AppGifMakerRoute: AppGifMakerRoute,
   AppHistoryRoute: AppHistoryRoute,
   AppNewRoute: AppNewRoute,
   AppPlayerRoute: AppPlayerRoute,
@@ -364,6 +468,7 @@ const AppRouteChildren: AppRouteChildren = {
   AppProjectorRoute: AppProjectorRoute,
   AppQueueRoute: AppQueueRoute,
   AppSettingsRoute: AppSettingsRoute,
+  AppStreamingRoute: AppStreamingRoute,
   AppTransferRoute: AppTransferRoute,
   AppVideoRoute: AppVideoRoute,
   AppIndexRoute: AppIndexRoute,

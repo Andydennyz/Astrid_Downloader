@@ -197,6 +197,8 @@ internal class MediaDockTransferEngine private constructor(context: Context) {
             }
 
             override fun onRegistrationFailed(info: NsdServiceInfo, errorCode: Int) {
+                stopReceiving()
+                stopServiceIfIdle()
                 emit("error", "message" to "This device could not be advertised on the local network.")
             }
 

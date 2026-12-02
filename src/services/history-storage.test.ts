@@ -115,5 +115,17 @@ describe("device history storage", () => {
       filename: "video.mp4",
     });
     expect(historyEntryFromJob({ ...job, status: "downloading" })).toBeNull();
+    expect(
+      historyEntryFromJob({
+        ...job,
+        request: {
+          ...job.request,
+          selection: {
+            ...job.request.selection,
+            operation: "hls-streaming",
+          },
+        },
+      }),
+    ).toBeNull();
   });
 });

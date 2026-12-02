@@ -127,7 +127,8 @@ export default function DownloadsProvider({
   children: React.ReactNode;
 }) {
   const queryClient = useQueryClient();
-  const { reportBackendReachable } = useNetworkStatus();
+  const { backendReachable, isOnline, reportBackendReachable } =
+    useNetworkStatus();
   const [jobs, setJobs] = useState<DownloadJob[]>([]);
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState<string | null>(null);
@@ -139,6 +140,10 @@ export default function DownloadsProvider({
   const failedDeviceSaves = useRef(new Map<string, FailedDeviceSave>());
   const savingLegacyItems = useRef(false);
   const attemptedLegacyItems = useRef(new Set<string>());
+  const hasReachedBackend = useRef(false);
+  const backendOutageNotified = useRef(false);
+  const previousBackendReachable = useRef<boolean | null>(null);
+  const previousNetworkOnline = useRef(isOnline);
 
   const notify = useCallback(
     (n: Omit<AppNotification, "id" | "createdAt" | "read">) => {
@@ -156,6 +161,37 @@ export default function DownloadsProvider({
     },
     [],
   );
+
+  useEffect(() => {
+    if (backendReachable === true) {
+      if (backendOutageNotified.current) {
+        notify({
+          kind: "completed",
+          title: "Backend is back online",
+          body: "The backend is responding again. Any service update is complete.",
+        });
+      }
+      hasReachedBackend.current = true;
+      backendOutageNotified.current = false;
+    } else if (
+      backendReachable === false &&
+      isOnline &&
+      previousNetworkOnline.current &&
+      previousBackendReachable.current === true &&
+      hasReachedBackend.current &&
+      !backendOutageNotified.current
+    ) {
+      notify({
+        kind: "info",
+        title: "Backend temporarily unavailable",
+        body: "MediaDock cannot reach its backend. A service update may be underway; we will notify you when it is back.",
+      });
+      backendOutageNotified.current = true;
+    }
+
+    previousBackendReachable.current = backendReachable;
+    previousNetworkOnline.current = isOnline;
+  }, [backendReachable, isOnline, notify]);
 
   const saveCompletedFile = useCallback(
     async (

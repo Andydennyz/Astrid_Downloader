@@ -20,8 +20,8 @@ export function BackendStatus() {
     <div
       role="status"
       aria-label={label}
-      title={`${label}. Status refreshes automatically.`}
-      className={`group relative flex h-10 shrink-0 items-center gap-2 rounded-full border px-2.5 shadow-sm transition-colors ${
+      title={`${label}.${backendReachable === false ? " A service update or temporary outage may be in progress." : ""} Status refreshes automatically.`}
+      className={`group relative flex size-9 shrink-0 items-center justify-center rounded-full border shadow-sm transition-colors xl:h-10 xl:w-auto xl:justify-start xl:gap-2 xl:px-2.5 ${
         backendReachable === null
           ? "border-sky-400/25 bg-sky-500/10 text-sky-700 dark:text-sky-300"
           : backendReachable
@@ -77,18 +77,23 @@ export function BackendStatus() {
 }
 
 export function OfflineNotice() {
-  const { isOnline } = useNetworkStatus();
-  if (isOnline) return null;
+  const { isOnline, backendReachable } = useNetworkStatus();
+  if (isOnline && backendReachable !== false) return null;
 
   return (
     <div
       role="status"
       className="flex shrink-0 items-center gap-2 border-b border-amber-500/25 bg-amber-500/10 px-4 py-2.5 text-sm text-foreground md:px-6"
     >
-      <WifiOff className="size-4 shrink-0 text-amber-600 dark:text-amber-400" />
+      {isOnline ? (
+        <ServerCrash className="size-4 shrink-0 text-amber-600 dark:text-amber-400" />
+      ) : (
+        <WifiOff className="size-4 shrink-0 text-amber-600 dark:text-amber-400" />
+      )}
       <p>
-        You’re offline. Connect to the internet to analyze links or download
-        media. Your saved library and history remain available.
+        {isOnline
+          ? "MediaDock’s backend is temporarily unavailable. A service update may be in progress; the app will check again automatically."
+          : "You’re offline. Connect to the internet to analyze links or download media. Your saved library and history remain available."}
       </p>
     </div>
   );

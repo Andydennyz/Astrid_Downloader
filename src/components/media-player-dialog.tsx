@@ -1,6 +1,10 @@
-import { useEffect, useRef, useState } from "react";
+import {
+  useEffect,
+  useRef,
+  useState,
+  useSyncExternalStore,
+} from "react";
 import { Capacitor } from "@capacitor/core";
-import { ArrowLeft } from "lucide-react";
 import { createPortal } from "react-dom";
 import { toast } from "sonner";
 import { errorMessage } from "@/services/errors.ts";
@@ -10,14 +14,14 @@ import MediaPlayer from "@/components/media-player.tsx";
 import { Button } from "@/components/ui/button.tsx";
 import { usePlaybackPreferences } from "@/hooks/use-playback-preferences.ts";
 import type { MediaPlaybackSource } from "@/services/types.ts";
+import {
+  clearAudioPlayerSession,
+  getAudioPlayerSession,
+  setAudioPlayerSession,
+  subscribeToAudioPlayerSession,
+} from "@/components/media-player-session.ts";
 
-export default function MediaPlayerDialog({
-  source,
-  audioQueue,
-  videoQueue,
-  resolveQueueItem,
-  onClose,
-}: {
+type MediaPlayerDialogProps = {
   source: MediaPlaybackSource;
   audioQueue?: MediaQueueItem[];
   videoQueue?: MediaQueueItem[];
@@ -25,16 +29,91 @@ export default function MediaPlayerDialog({
     item: MediaQueueItem,
   ) => Promise<MediaPlaybackSource | null> | MediaPlaybackSource | null;
   onClose: () => void;
-}) {
+  persistentAudio?: boolean;
+  audioExpanded?: boolean;
+  onMinimizeAudio?: () => void;
+  onExpandAudio?: () => void;
+};
+
+export default function MediaPlayerDialog(props: MediaPlayerDialogProps) {
+  const {
+    source,
+    audioQueue,
+    videoQueue,
+    resolveQueueItem,
+    persistentAudio = false,
+  } = props;
+
+  useEffect(() => {
+    if (persistentAudio || source.element !== "audio") return;
+    setAudioPlayerSession({
+      source,
+      audioQueue,
+      videoQueue,
+      resolveQueueItem,
+    });
+  }, [audioQueue, persistentAudio, resolveQueueItem, source, videoQueue]);
+
+  if (!persistentAudio && source.element === "audio") return null;
+  return (
+    <MediaPlayerDialogContent
+      key={`${source.playbackId ?? source.url}:${source.element}`}
+      {...props}
+      persistentAudio={persistentAudio}
+    />
+  );
+}
+
+export function PersistentAudioPlayer() {
+  const session = useSyncExternalStore(
+    subscribeToAudioPlayerSession,
+    getAudioPlayerSession,
+    getAudioPlayerSession,
+  );
+  const [collapsedSessionKey, setCollapsedSessionKey] = useState<string | null>(
+    null,
+  );
+  const sessionKey = session?.source.playbackId ?? session?.source.url;
+  const expanded =
+    sessionKey !== undefined && sessionKey !== collapsedSessionKey;
+
+  if (!session) return null;
+  return (
+    <MediaPlayerDialog
+      key={session.source.playbackId ?? session.source.url}
+      {...session}
+      onClose={clearAudioPlayerSession}
+      audioExpanded={expanded}
+      onMinimizeAudio={() => setCollapsedSessionKey(sessionKey ?? null)}
+      onExpandAudio={() => setCollapsedSessionKey(null)}
+      persistentAudio
+    />
+  );
+}
+
+function MediaPlayerDialogContent({
+  source,
+  audioQueue,
+  videoQueue,
+  resolveQueueItem,
+  onClose,
+  persistentAudio,
+  audioExpanded = false,
+  onMinimizeAudio,
+  onExpandAudio,
+}: MediaPlayerDialogProps) {
   const [currentSource, setCurrentSource] = useState(source);
+  const [audioPromoted, setAudioPromoted] = useState(false);
   const { preferences } = usePlaybackPreferences();
   const closeRef = useRef(onClose);
   const queueRequestId = useRef(0);
+  const promotedAudioRef = useRef(false);
   useEffect(() => {
     closeRef.current = onClose;
   }, [onClose]);
 
   useEffect(() => {
+    if (persistentAudio) return;
     const previousOverflow = document.body.style.overflow;
     document.body.style.overflow = "hidden";
     const onKeyDown = (event: KeyboardEvent) => {
@@ -55,12 +134,14 @@ export default function MediaPlayerDialog({
       window.removeEventListener("keydown", onKeyDown);
       removeBackHandler?.();
     };
-  }, []);
+  }, [persistentAudio, source.element]);
 
   useEffect(
     () => () => {
       queueRequestId.current += 1;
-      if (currentSource.isObjectUrl) URL.revokeObjectURL(currentSource.url);
+      if (currentSource.isObjectUrl && !promotedAudioRef.current) {
+        URL.revokeObjectURL(currentSource.url);
+      }
     },
     [currentSource.isObjectUrl, currentSource.url],
   );
@@ -170,18 +251,43 @@ export default function MediaPlayerDialog({
     if (preferences.repeatMode === "all") navigateAudioTrack(1);
   };
 
+  const playAsAudio = () => {
+    if (currentSource.element !== "video") return;
+    const audioSource = { ...currentSource, element: "audio" as const };
+    if (persistentAudio) {
+      setCurrentSource(audioSource);
+      return;
+    }
+    promotedAudioRef.current = true;
+    setAudioPlayerSession({
+      source: audioSource,
+      audioQueue,
+      videoQueue,
+      resolveQueueItem,
+    });
+    setAudioPromoted(true);
+  };
+
+  if (audioPromoted) return null;
+
   return createPortal(
     <div
-      className={`fixed inset-0 z-[100] flex flex-col ${
-        currentSource.element === "video"
-          ? "bg-black p-0"
-          : "bg-background p-3 sm:p-5"
-      }`}
-      role="dialog"
-      aria-modal="true"
+      className={
+        persistentAudio
+          ? audioExpanded
+            ? "fixed inset-0 z-[100] flex h-[100dvh] flex-col overflow-hidden bg-background text-foreground"
+            : "fixed inset-x-0 bottom-0 z-[100] max-h-[55dvh] overflow-y-auto border border-b-0 border-border/70 bg-background/70 p-3 pb-[max(1rem,env(safe-area-inset-bottom))] text-foreground shadow-2xl backdrop-blur-2xl sm:bottom-4 sm:left-1/2 sm:right-auto sm:w-[min(44rem,calc(100vw-2rem))] sm:-translate-x-1/2 sm:rounded-2xl sm:border-b"
+          : `fixed inset-0 z-[100] flex flex-col ${
+              currentSource.element === "video"
+                ? "bg-black p-0"
+                : "bg-background p-3 sm:p-5"
+            }`
+      }
+      role={persistentAudio ? "region" : "dialog"}
+      aria-modal={persistentAudio ? undefined : true}
       aria-label={`${currentSource.element === "video" ? "Watching" : "Playing"} ${currentSource.title}`}
     >
-      {currentSource.element === "audio" && (
+      {currentSource.element === "audio" && !persistentAudio && (
         <header className="flex w-full items-center justify-between gap-3 pb-3">
           <div className="min-w-0">
             <p className="text-xs text-muted-foreground">Now playing</p>
@@ -191,26 +297,37 @@ export default function MediaPlayerDialog({
           </div>
           <Button
             type="button"
-            variant="outline"
+            variant="ghost"
             className="shrink-0 gap-2"
             onClick={onClose}
           >
-            <ArrowLeft />
             Back to app
           </Button>
         </header>
       )}
       <main
-        className={`flex min-h-0 w-full flex-1 ${
-          currentSource.element === "video"
-            ? "items-stretch justify-center overflow-hidden"
-            : "items-center justify-center overflow-auto"
-        }`}
+        className={
+          persistentAudio && audioExpanded
+            ? "flex min-h-0 w-full flex-1"
+            : persistentAudio
+              ? "w-full"
+            : `flex min-h-0 w-full flex-1 ${
+                currentSource.element === "video"
+                  ? "items-stretch justify-center overflow-hidden"
+                  : "items-center justify-center overflow-auto"
+              }`
+        }
       >
         <div
-          className={`flex w-full items-center justify-center ${
-            currentSource.element === "video" ? "h-full" : ""
-          }`}
+          className={
+            persistentAudio && audioExpanded
+              ? "flex h-full min-h-0 w-full"
+              : persistentAudio
+                ? "w-full"
+              : `flex w-full items-center justify-center ${
+                  currentSource.element === "video" ? "h-full" : ""
+                }`
+          }
         >
           <MediaPlayer
             source={currentSource}
@@ -222,13 +339,11 @@ export default function MediaPlayerDialog({
             onNavigateVideoTrack={navigateVideoTrack}
             onAudioEnded={handleAudioEnded}
             onClosePlayer={onClose}
-            onPlayAsAudio={() =>
-              setCurrentSource((current) =>
-                current.element === "video"
-                  ? { ...current, element: "audio" }
-                  : current,
-              )
-            }
+            onPlayAsAudio={playAsAudio}
+            onMinimizeAudio={onMinimizeAudio}
+            onExpandAudio={onExpandAudio}
+            audioExpanded={persistentAudio && audioExpanded}
+            audioDock={persistentAudio && !audioExpanded}
           />
         </div>
       </main>

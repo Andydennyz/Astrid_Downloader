@@ -7,6 +7,7 @@ import {
 } from "@testing-library/react";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { Capacitor } from "@capacitor/core";
+import { PLAYLIST_STORAGE_KEY } from "@/services/playlist-storage.ts";
 
 const {
   checkDeviceMediaAccess,
@@ -62,6 +63,17 @@ const videoItem = {
   durationSec: 42,
   sizeBytes: 1200,
   dateAdded: 1,
+};
+const audioItem = {
+  ...videoItem,
+  id: "audio:1",
+  kind: "audio" as const,
+  title: "Favorite track",
+  creator: "Test artist",
+  filename: "favorite.mp3",
+  relativePath: "Music/",
+  uri: "file://favorite.mp3",
+  mimeType: "audio/mpeg",
 };
 
 const permissions = {
@@ -124,6 +136,71 @@ describe("Device Media page", () => {
         kind: "audio",
         offset: 0,
         limit: 30,
+        sort: "newest",
+      });
+    });
+  });
+
+  it("shows saved playlists and liked songs and applies audio sort choices", async () => {
+    window.localStorage.setItem(
+      PLAYLIST_STORAGE_KEY,
+      JSON.stringify([
+        {
+          id: "playlist-1",
+          title: "Morning Mix",
+          sourceUrl: "https://example.com/mix.m3u",
+          thumbnailUrl: null,
+          channels: [
+            {
+              id: "channel-1",
+              title: "Track",
+              url: "https://example.com/track.mp3",
+              logoUrl: null,
+              group: null,
+            },
+          ],
+          importedAt: "2026-01-01T00:00:00.000Z",
+          isFavorite: false,
+        },
+      ]),
+    );
+    listDeviceMedia.mockImplementation(({ kind }: { kind: string }) =>
+      Promise.resolve({
+        items: kind === "audio" ? [audioItem] : [videoItem],
+        nextOffset: 1,
+        hasMore: false,
+      }),
+    );
+    render(<DeviceMediaPage />);
+
+    fireEvent.click(await screen.findByRole("button", { name: "Audio" }));
+    fireEvent.click(screen.getByRole("tab", { name: "Songs" }));
+    fireEvent.click(
+      await screen.findByRole("button", {
+        name: "Add Favorite track to favorites",
+      }),
+    );
+    fireEvent.click(screen.getByRole("tab", { name: "Playlist" }));
+
+    expect(await screen.findByText("Morning Mix")).toBeVisible();
+    expect(screen.getByText("Liked songs")).toBeVisible();
+    expect(
+      screen.getByRole("button", {
+        name: "Remove Favorite track from favorites",
+      }),
+    ).toBeVisible();
+
+    fireEvent.click(screen.getByRole("tab", { name: "Songs" }));
+    fireEvent.change(screen.getByRole("combobox", { name: "Sort by" }), {
+      target: { value: "name-asc" },
+    });
+
+    await waitFor(() => {
+      expect(listDeviceMedia).toHaveBeenLastCalledWith({
+        kind: "audio",
+        offset: 0,
+        limit: 30,
+        sort: "name-asc",
       });
     });
   });

@@ -30,7 +30,7 @@ The host exposes only the active MediaStore media ID. Streaming endpoints requir
 - `GET /projector/media/<opaque-media-id>?token=<token>`
 - `HEAD /projector/media/<opaque-media-id>?token=<token>`
 - Range requests support `206`, `Content-Range`, `Accept-Ranges`, and `Content-Length`.
-- `GET /projector/info`
+- `GET /projector/info?code=<room-code>`
 - WebSocket `/projector/ws`
 
 The info endpoint requires the room code and rate-limits invalid attempts. Room info responses
@@ -42,7 +42,9 @@ before accepting WebSocket events or serving media. The server streams from a bo
 
 Projector uses existing MediaStore audio/video read permissions, `INTERNET`,
 `ACCESS_NETWORK_STATE`, `ACCESS_WIFI_STATE`, `CAMERA`, `WAKE_LOCK`, notification, and
-foreground-service permissions already present or added to the Android manifest.
+foreground-service permissions already present or added to the Android manifest. Android
+cleartext traffic is enabled for the app because Projector streams directly to LAN IP addresses
+over HTTP and WebSocket; keep app-server and other internet traffic on HTTPS.
 
 ## Device Testing
 

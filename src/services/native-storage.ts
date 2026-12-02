@@ -25,6 +25,7 @@ type MediaDockStoragePlugin = {
     kind: "all" | "audio" | "video";
     offset: number;
     limit: number;
+    sort?: "newest" | "oldest" | "largest" | "smallest" | "name-asc" | "name-desc";
   }): Promise<{
     items: Array<{
       id: string;

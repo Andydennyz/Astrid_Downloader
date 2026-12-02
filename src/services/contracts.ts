@@ -1,5 +1,6 @@
 import type {
   AppSettings,
+  AudioExtractionFormat,
   DownloadEvent,
   DownloadJob,
   DownloadRequest,
@@ -68,9 +69,48 @@ export type DownloadService = {
   setMaxConcurrent: (limit: number) => void;
 };
 
+export type VideoTranscodeService = {
+  upload: (
+    file: File,
+    targetHeight: 360 | 480 | 720 | 1080,
+    onProgress: (progress: number) => void,
+  ) => Promise<DownloadJob>;
+};
+
+export type VideoCompressionService = {
+  upload: (
+    file: File,
+    onProgress: (progress: number) => void,
+  ) => Promise<DownloadJob>;
+};
+
+export type AudioExtractionService = {
+  upload: (
+    file: File,
+    outputFormat: AudioExtractionFormat,
+    onProgress: (progress: number) => void,
+  ) => Promise<DownloadJob>;
+};
+
 export type LibraryService = {
   /** Suggested backend endpoint: GET /library?kind=&search= */
   list: (query?: LibraryQuery) => Promise<LibraryItem[]>;
+  /** Re-uploads a device-only video so the backend can generate thumbnails. */
+  regenerateThumbnails: (itemId: string, filename: string) => Promise<void>;
+  /** Uploads a library video and queues a bounded GIF conversion. */
+  createGif: (
+    item: Pick<LibraryItem, "id" | "filename">,
+    startTimeSec: number,
+    clipDurationSec: number,
+    onProgress: (progress: number) => void,
+  ) => Promise<DownloadJob>;
+  /** Prepares an adaptive HLS stream from a backend or device library video. */
+  prepareHls: (
+    item: Pick<LibraryItem, "id" | "filename" | "filePath">,
+    onProgress: (progress: number) => void,
+  ) => Promise<DownloadJob>;
+  /** Creates a private, short-lived playback source for a prepared HLS stream. */
+  getHlsPlaybackSource: (itemId: string) => Promise<MediaPlaybackSource>;
   /** Removes the library entry and its managed file from disk. */
   remove: (itemId: string) => Promise<void>;
   /** Fires whenever the library changes (download finished, item removed). */
@@ -132,6 +172,9 @@ export type AppServices = {
   media: MediaService;
   clipboard: ClipboardService;
   downloads: DownloadService;
+  videoTranscodes: VideoTranscodeService;
+  videoCompressions: VideoCompressionService;
+  audioExtractions: AudioExtractionService;
   library: LibraryService;
   history: HistoryService;
   stats: StatsService;

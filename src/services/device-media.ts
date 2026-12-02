@@ -13,6 +13,13 @@ import {
 import { ServiceError } from "./errors.ts";
 
 export type DeviceMediaKind = "all" | "audio" | "video";
+export type DeviceMediaSort =
+  | "newest"
+  | "oldest"
+  | "largest"
+  | "smallest"
+  | "name-asc"
+  | "name-desc";
 
 export type DeviceMediaItem = {
   id: string;
@@ -60,6 +67,7 @@ export async function listDeviceMedia(options: {
   kind: DeviceMediaKind;
   offset: number;
   limit?: number;
+  sort?: DeviceMediaSort;
 }) {
   if (Capacitor.getPlatform() !== "android") {
     throw new ServiceError(
@@ -71,6 +79,7 @@ export async function listDeviceMedia(options: {
     kind: options.kind,
     offset: options.offset,
     limit: options.limit ?? 30,
+    ...(options.sort ? { sort: options.sort } : {}),
   });
   return {
     ...page,

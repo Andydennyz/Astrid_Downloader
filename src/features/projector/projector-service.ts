@@ -146,6 +146,16 @@ export class ProjectorConnection {
       if (this.socket !== socket || this.closed) return;
       try {
         const event: unknown = JSON.parse(message.data);
+        if (
+          event &&
+          typeof event === "object" &&
+          "type" in event &&
+          event.type === "ERROR"
+        ) {
+          this.onStatus("disconnected");
+          this.disconnect();
+          return;
+        }
         if (!isProjectorEvent(event) || event.roomId !== this.room.roomId)
           return;
         if (event.sequence <= this.lastSequence) return;

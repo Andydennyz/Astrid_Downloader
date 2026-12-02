@@ -8,6 +8,7 @@ import {
 } from "./native-storage.ts";
 import type {
   AppServices,
+  AudioExtractionService,
   ConnectivityService,
   DownloadService,
   HistoryService,
@@ -15,6 +16,8 @@ import type {
   MediaService,
   SettingsService,
   StatsService,
+  VideoTranscodeService,
+  VideoCompressionService,
 } from "./contracts.ts";
 import { getSupabaseSession } from "../lib/supabase.ts";
 import { getGuestToken } from "../lib/guest.ts";
@@ -46,6 +49,7 @@ import {
 import { createLocalSettingsService } from "./mock/other.ts";
 import type {
   DownloadEvent,
+  AudioExtractionFormat,
   DownloadJob,
   FormatOption,
   HistoryEntry,
@@ -57,6 +61,7 @@ import type {
 } from "./types.ts";
 
 const DEFAULT_API_BASE = "/api/v1";
+const PRODUCTION_API_BASE = "https://astrid-downloader.ethiodeploy.app/api/v1";
 const PLATFORM_HOSTS: ReadonlyArray<{
   platform: Platform;
   hosts: readonly string[];
@@ -92,7 +97,9 @@ function toApiBaseUrl() {
   ) {
     return DEFAULT_API_BASE;
   }
-  return normalized || DEFAULT_API_BASE;
+  return (
+    normalized || (import.meta.env.DEV ? DEFAULT_API_BASE : PRODUCTION_API_BASE)
+  );
 }
 
 function urlFor(path: string) {
@@ -148,27 +155,33 @@ async function request<T>(path: string, init: RequestInit = {}): Promise<T> {
     } catch {
       detail = response.statusText || detail;
     }
-    if (response.status === 401) {
-      detail =
-        "Your session is missing or expired. Refresh the page or sign in again.";
-    }
-    const code =
-      response.status === 404
-        ? "NOT_FOUND"
-        : response.status === 401 ||
-            response.status === 403 ||
-            response.status === 409
-          ? "INVALID_STATE"
-          : response.status === 422 && path === "media/analyze"
-            ? "INVALID_URL"
-            : response.status >= 500
-              ? "UNAVAILABLE"
-              : "NETWORK";
-    throw new ServiceError(code, detail);
+    throw responseServiceError(response.status, path, detail);
   }
 
   if (response.status === 204) return undefined as T;
   return (await response.json()) as T;
+}
+
+function responseServiceError(status: number, path: string, detail: string) {
+  if (status === 401) {
+    detail =
+      "Your session is missing or expired. Refresh the page or sign in again.";
+  }
+  const code =
+    status === 404
+      ? "NOT_FOUND"
+      : status === 401 ||
+          status === 403 ||
+          status === 409 ||
+          status === 413 ||
+          status === 415
+        ? "INVALID_STATE"
+        : status === 422 && path === "media/analyze"
+          ? "INVALID_URL"
+          : status >= 500
+            ? "UNAVAILABLE"
+            : "NETWORK";
+  return new ServiceError(code, detail);
 }
 
 function createHttpConnectivityService(): ConnectivityService {
@@ -305,13 +318,49 @@ function normalizeHistoryEntry(raw: Record<string, unknown>): HistoryEntry {
 }
 
 function normalizeLibraryItem(raw: Record<string, unknown>): LibraryItem {
+  const videoThumbnails = Array.isArray(raw["videoThumbnails"])
+    ? raw["videoThumbnails"].flatMap((thumbnail) => {
+        if (
+          !thumbnail ||
+          typeof thumbnail !== "object" ||
+          !("ticket" in thumbnail) ||
+          typeof thumbnail.ticket !== "string"
+        ) {
+          return [];
+        }
+        return [
+          {
+            url: urlFor(
+              `files/thumbnails/${encodeURIComponent(thumbnail.ticket)}`,
+            ),
+            timeSec:
+              typeof thumbnail.timeSec === "number" ? thumbnail.timeSec : 0,
+          },
+        ];
+      })
+    : [];
+  const thumbnailUrl = String(raw["thumbnailUrl"] ?? "");
+  const thumbnailGenerationStatus = [
+    "pending",
+    "processing",
+    "ready",
+    "failed",
+  ].includes(String(raw["thumbnailGenerationStatus"]))
+    ? (String(
+        raw["thumbnailGenerationStatus"],
+      ) as LibraryItem["thumbnailGenerationStatus"])
+    : undefined;
   return {
     id: String(raw["id"] ?? ""),
     kind: String(raw["kind"] ?? "video") as LibraryItem["kind"],
     filename: String(raw["filename"] ?? ""),
     title: String(raw["title"] ?? ""),
     creator: String(raw["creator"] ?? ""),
-    thumbnailUrl: String(raw["thumbnailUrl"] ?? ""),
+    thumbnailUrl: thumbnailUrl.startsWith("/files/")
+      ? urlFor(thumbnailUrl)
+      : thumbnailUrl,
+    videoThumbnails,
+    thumbnailGenerationStatus,
     extension: String(raw["extension"] ?? "mp4") as LibraryItem["extension"],
     qualityLabel: String(raw["qualityLabel"] ?? "best"),
     height: typeof raw["height"] === "number" ? raw["height"] : undefined,
@@ -512,6 +561,217 @@ function createHttpDownloadService(): DownloadService {
   };
 }
 
+async function uploadMediaJob(
+  endpoint: string,
+  file: File,
+  operationHeaders: Record<string, string>,
+  onProgress: (progress: number) => void,
+  mediaLabel: string,
+): Promise<DownloadJob> {
+  if (typeof XMLHttpRequest === "undefined") {
+    throw new ServiceError(
+      "UNAVAILABLE",
+      `${mediaLabel} uploads are only available in a browser or the MediaDock app.`,
+    );
+  }
+
+  const headers = await authHeaders();
+  return await new Promise<DownloadJob>((resolve, reject) => {
+    const xhr = new XMLHttpRequest();
+    xhr.open("POST", urlFor(endpoint));
+    xhr.setRequestHeader("Content-Type", "application/octet-stream");
+    xhr.setRequestHeader("X-MediaDock-Filename", encodeURIComponent(file.name));
+    for (const [name, value] of Object.entries(operationHeaders)) {
+      xhr.setRequestHeader(name, value);
+    }
+    for (const [name, value] of Object.entries(headers)) {
+      xhr.setRequestHeader(name, value);
+    }
+    xhr.upload.addEventListener("progress", (event) => {
+      if (event.lengthComputable) {
+        onProgress(Math.min(1, event.loaded / event.total));
+      }
+    });
+    xhr.addEventListener("load", () => {
+      if (xhr.status < 200 || xhr.status >= 300) {
+        let detail = xhr.statusText || `${mediaLabel} upload failed.`;
+        try {
+          const payload = JSON.parse(xhr.responseText) as {
+            detail?: string;
+            message?: string;
+          };
+          detail = payload.detail ?? payload.message ?? detail;
+        } catch {
+          // Keep the HTTP status text if the response is not JSON.
+        }
+        reject(responseServiceError(xhr.status, endpoint, detail));
+        return;
+      }
+
+      try {
+        resolve(
+          normalizeDownloadJob(
+            JSON.parse(xhr.responseText) as Record<string, unknown>,
+          ),
+        );
+      } catch {
+        reject(
+          new ServiceError(
+            "UNAVAILABLE",
+            "The server returned an invalid media processing job.",
+          ),
+        );
+      }
+    });
+    xhr.addEventListener("error", () => {
+      reject(
+        new ServiceError(
+          "NETWORK",
+          `The ${mediaLabel.toLowerCase()} upload was interrupted. Check your connection and try again.`,
+        ),
+      );
+    });
+    xhr.addEventListener("abort", () => {
+      reject(
+        new ServiceError(
+          "NETWORK",
+          `The ${mediaLabel.toLowerCase()} upload was cancelled before it finished.`,
+        ),
+      );
+    });
+    xhr.send(file);
+  });
+}
+
+function createHttpVideoTranscodeService(): VideoTranscodeService {
+  return {
+    upload: (file, targetHeight, onProgress) =>
+      uploadMediaJob(
+        "transcodes",
+        file,
+        { "X-MediaDock-Target-Height": String(targetHeight) },
+        onProgress,
+        "Video",
+      ),
+  };
+}
+
+function createHttpVideoCompressionService(): VideoCompressionService {
+  return {
+    upload: (file, onProgress) =>
+      uploadMediaJob("compressions", file, {}, onProgress, "Video compression"),
+  };
+}
+
+function createHttpAudioExtractionService(): AudioExtractionService {
+  return {
+    upload: (file: File, outputFormat: AudioExtractionFormat, onProgress) =>
+      uploadMediaJob(
+        "audio-extractions",
+        file,
+        { "X-MediaDock-Audio-Format": outputFormat },
+        onProgress,
+        "Audio extraction",
+      ),
+  };
+}
+
+async function uploadLibraryJob(
+  endpoint: string,
+  path: string,
+  blob: File | undefined,
+  params: Record<string, string>,
+  onProgress: (progress: number) => void,
+  actionLabel: string,
+): Promise<DownloadJob> {
+  const url = urlFor(endpoint);
+  const headers = await authHeaders();
+  const listener = await FileTransfer.addListener("progress", (event) => {
+    if (
+      event.type === "upload" &&
+      event.url.startsWith(url) &&
+      event.lengthComputable &&
+      event.contentLength > 0
+    ) {
+      onProgress(Math.min(1, event.bytes / event.contentLength));
+    }
+  });
+  let result: Awaited<ReturnType<typeof FileTransfer.uploadFile>>;
+  try {
+    result = await FileTransfer.uploadFile({
+      url,
+      params,
+      path,
+      blob,
+      headers,
+      fileKey: "file",
+      progress: true,
+    });
+  } catch (error) {
+    if (
+      typeof error === "object" &&
+      error !== null &&
+      "data" in error &&
+      typeof error.data === "object" &&
+      error.data !== null
+    ) {
+      const failure = error.data as {
+        httpStatus?: unknown;
+        body?: unknown;
+      };
+      if (typeof failure.httpStatus === "number") {
+        let detail = `${actionLabel} upload failed.`;
+        if (typeof failure.body === "string" && failure.body) {
+          try {
+            const payload = JSON.parse(failure.body) as {
+              detail?: string;
+              message?: string;
+            };
+            detail = payload.detail ?? payload.message ?? failure.body;
+          } catch {
+            detail = failure.body;
+          }
+        }
+        throw responseServiceError(failure.httpStatus, endpoint, detail);
+      }
+    }
+    throw error;
+  } finally {
+    await listener.remove();
+  }
+
+  const responseStatus = Number(result.responseCode);
+  if (!Number.isInteger(responseStatus)) {
+    throw new ServiceError(
+      "UNAVAILABLE",
+      `The server returned an invalid response for ${actionLabel.toLowerCase()}.`,
+    );
+  }
+  if (responseStatus < 200 || responseStatus >= 300) {
+    let detail = `${actionLabel} upload failed.`;
+    try {
+      const payload = JSON.parse(result.response ?? "") as {
+        detail?: string;
+        message?: string;
+      };
+      detail = payload.detail ?? payload.message ?? detail;
+    } catch {
+      if (result.response) detail = result.response;
+    }
+    throw responseServiceError(responseStatus, endpoint, detail);
+  }
+  try {
+    return normalizeDownloadJob(
+      JSON.parse(result.response ?? "") as Record<string, unknown>,
+    );
+  } catch {
+    throw new ServiceError(
+      "UNAVAILABLE",
+      `The server returned an invalid ${actionLabel.toLowerCase()} job.`,
+    );
+  }
+}
+
 function createHttpLibraryService(): LibraryService {
   return {
     async list(query) {
@@ -557,6 +817,153 @@ function createHttpLibraryService(): LibraryService {
               .toLowerCase()
               .includes(normalizedSearch)),
       );
+    },
+    async regenerateThumbnails(itemId, filename) {
+      const endpoint = `library/${encodeURIComponent(itemId)}/thumbnails`;
+      const url = urlFor(endpoint);
+      const headers = await authHeaders();
+      let result: Awaited<ReturnType<typeof FileTransfer.uploadFile>>;
+      if (Capacitor.getPlatform() === "android") {
+        const nativeFile = await getDownloadUri({
+          relativePath: getMediaDockRelativePath(filename)
+            .split("/")
+            .slice(1)
+            .join("/"),
+        });
+        result = await FileTransfer.uploadFile({
+          url,
+          path: nativeFile.uri,
+          headers,
+          fileKey: "file",
+        });
+      } else {
+        if (Capacitor.isNativePlatform()) {
+          throw new ServiceError(
+            "UNAVAILABLE",
+            "Video preview re-uploads are currently available on Android and the web.",
+          );
+        }
+        const file = await readDeviceFile(filename);
+        if (!file) {
+          throw new ServiceError(
+            "NOT_FOUND",
+            "This video is no longer in the selected download folder.",
+          );
+        }
+        result = await FileTransfer.uploadFile({
+          url,
+          path: filename,
+          blob: file,
+          headers,
+          fileKey: "file",
+        });
+      }
+
+      const responseStatus = Number(result.responseCode);
+      if (!Number.isInteger(responseStatus)) {
+        throw new ServiceError(
+          "UNAVAILABLE",
+          "The server returned an invalid response for video preview generation.",
+        );
+      }
+      if (responseStatus < 200 || responseStatus >= 300) {
+        let detail = "The video could not be uploaded for preview generation.";
+        try {
+          const payload = JSON.parse(result.response ?? "") as {
+            detail?: string;
+            message?: string;
+          };
+          detail = payload.detail ?? payload.message ?? detail;
+        } catch {
+          if (result.response) detail = result.response;
+        }
+        throw responseServiceError(responseStatus, endpoint, detail);
+      }
+    },
+    async createGif(item, startTimeSec, clipDurationSec, onProgress) {
+      const endpoint = `library/${encodeURIComponent(item.id)}/gifs`;
+      const params = {
+        startTimeSec: String(startTimeSec),
+        clipDurationSec: String(clipDurationSec),
+      };
+      let path = item.filename;
+      let blob: File | undefined;
+      if (Capacitor.getPlatform() === "android") {
+        const nativeFile = await getDownloadUri({
+          relativePath: getMediaDockRelativePath(item.filename)
+            .split("/")
+            .slice(1)
+            .join("/"),
+        });
+        path = nativeFile.uri;
+      } else {
+        if (Capacitor.isNativePlatform()) {
+          throw new ServiceError(
+            "UNAVAILABLE",
+            "GIF creation is currently available on Android and the web.",
+          );
+        }
+        const file = await readDeviceFile(item.filename);
+        if (!file) {
+          throw new ServiceError(
+            "NOT_FOUND",
+            "This video is no longer in the selected download folder.",
+          );
+        }
+        blob = file;
+      }
+
+      return uploadLibraryJob(endpoint, path, blob, params, onProgress, "GIF");
+    },
+    async prepareHls(item, onProgress) {
+      if (item.filePath) {
+        const payload = await request<Record<string, unknown>>(
+          `library/${encodeURIComponent(item.id)}/hls`,
+          { method: "POST" },
+        );
+        return normalizeDownloadJob(payload);
+      }
+
+      const endpoint = `library/${encodeURIComponent(item.id)}/hls-upload`;
+      let path = item.filename;
+      let blob: File | undefined;
+      if (Capacitor.getPlatform() === "android") {
+        const nativeFile = await getDownloadUri({
+          relativePath: getMediaDockRelativePath(item.filename)
+            .split("/")
+            .slice(1)
+            .join("/"),
+        });
+        path = nativeFile.uri;
+      } else {
+        if (Capacitor.isNativePlatform()) {
+          throw new ServiceError(
+            "UNAVAILABLE",
+            "HLS preparation uploads are currently available on Android and the web.",
+          );
+        }
+        const file = await readDeviceFile(item.filename);
+        if (!file) {
+          throw new ServiceError(
+            "NOT_FOUND",
+            "This video is no longer in the selected download folder.",
+          );
+        }
+        blob = file;
+      }
+      return uploadLibraryJob(endpoint, path, blob, {}, onProgress, "HLS");
+    },
+    async getHlsPlaybackSource(itemId) {
+      const payload = await request<{ ticket: string; title: string }>(
+        `library/${encodeURIComponent(itemId)}/hls-session`,
+        { method: "POST" },
+      );
+      return {
+        url: urlFor(`hls/${encodeURIComponent(payload.ticket)}/master.m3u8`),
+        title: payload.title,
+        element: "video",
+        isHls: true,
+      };
     },
     async remove(itemId) {
       await request(`library/${encodeURIComponent(itemId)}`, {
@@ -899,6 +1306,9 @@ export function createHttpServices(): AppServices {
       },
     },
     downloads: createHttpDownloadService(),
+    videoTranscodes: createHttpVideoTranscodeService(),
+    videoCompressions: createHttpVideoCompressionService(),
+    audioExtractions: createHttpAudioExtractionService(),
     library: createHttpLibraryService(),
     history: createHttpHistoryService(),
     stats: createHttpStatsService(),

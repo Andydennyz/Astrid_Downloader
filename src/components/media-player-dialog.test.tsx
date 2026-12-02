@@ -1,4 +1,5 @@
 import {
+  act,
   cleanup,
   fireEvent,
   render,
@@ -7,6 +8,10 @@ import {
 } from "@testing-library/react";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import type { MediaQueueItem } from "@/services/types.ts";
+import {
+  clearAudioPlayerSession,
+} from "@/components/media-player-session.ts";
+import { dispatchAndroidBack } from "@/lib/back-navigation.ts";
 
 const { openFile } = vi.hoisted(() => ({ openFile: vi.fn() }));
 
@@ -14,7 +19,9 @@ vi.mock("@/services/index.ts", () => ({
   getServices: () => ({ fileSystem: { openFile } }),
 }));
 
-import MediaPlayerDialog from "./media-player-dialog.tsx";
+import MediaPlayerDialog, {
+  PersistentAudioPlayer,
+} from "./media-player-dialog.tsx";
 
 const queue = [
   {
@@ -74,6 +81,7 @@ const videoQueue = [
 
 describe("MediaPlayerDialog audio queue", () => {
   beforeEach(() => {
+    clearAudioPlayerSession();
     window.localStorage.clear();
     openFile.mockClear();
     vi.spyOn(HTMLMediaElement.prototype, "pause").mockImplementation(() => {});
@@ -89,23 +97,30 @@ describe("MediaPlayerDialog audio queue", () => {
 
   afterEach(() => {
     cleanup();
+    clearAudioPlayerSession();
     vi.restoreAllMocks();
   });
 
   it("opens and switches to the next item in the audio queue", async () => {
+    const play = vi
+      .spyOn(HTMLMediaElement.prototype, "play")
+      .mockResolvedValue();
     render(
-      <MediaPlayerDialog
-        source={{
-          url: "blob:first-track",
-          title: "first.mp3",
-          element: "audio",
-          isHls: false,
-          isObjectUrl: true,
-          playbackId: "audio-1",
-        }}
-        audioQueue={queue}
-        onClose={vi.fn()}
-      />,
+      <>
+        <PersistentAudioPlayer />
+        <MediaPlayerDialog
+          source={{
+            url: "blob:first-track",
+            title: "first.mp3",
+            element: "audio",
+            isHls: false,
+            isObjectUrl: true,
+            playbackId: "audio-1",
+          }}
+          audioQueue={queue}
+          onClose={vi.fn()}
+        />
+      </>,
     );
 
     fireEvent.click(screen.getByRole("button", { name: "Next audio track" }));
@@ -113,12 +128,14 @@ describe("MediaPlayerDialog audio queue", () => {
     await waitFor(() =>
       expect(openFile).toHaveBeenCalledWith("audio-2", "second.mp3", undefined),
     );
+    expect(await screen.findByText("Second track")).toBeVisible();
+    const nextAudio = screen.getByLabelText("Second track");
+    fireEvent.canPlay(nextAudio);
+    expect(play).toHaveBeenCalledOnce();
+    fireEvent.click(screen.getByRole("button", { name: "Show audio queue" }));
     expect(
-      await screen.findByRole("heading", { name: "Second track" }),
-    ).toBeVisible();
-    expect(
-      screen.getByRole("combobox", { name: "Audio play queue" }),
-    ).toHaveValue("audio-2");
+      screen.getByRole("button", { name: "Second track Artist" }),
+    ).toHaveAttribute("aria-current", "true");
   });
 
   it("uses a custom resolver for device-media queue items", async () => {
@@ -151,18 +168,21 @@ describe("MediaPlayerDialog audio queue", () => {
     }));
 
     render(
-      <MediaPlayerDialog
-        source={{
-          url: "webview:device-audio-1",
-          title: "Local first track",
-          element: "audio",
-          isHls: false,
-          playbackId: "device-audio-1",
-        }}
-        audioQueue={deviceQueue}
-        resolveQueueItem={resolveQueueItem}
-        onClose={vi.fn()}
-      />,
+      <>
+        <PersistentAudioPlayer />
+        <MediaPlayerDialog
+          source={{
+            url: "webview:device-audio-1",
+            title: "Local first track",
+            element: "audio",
+            isHls: false,
+            playbackId: "device-audio-1",
+          }}
+          audioQueue={deviceQueue}
+          resolveQueueItem={resolveQueueItem}
+          onClose={vi.fn()}
+        />
+      </>,
     );
 
     fireEvent.click(screen.getByRole("button", { name: "Next audio track" }));
@@ -170,30 +190,114 @@ describe("MediaPlayerDialog audio queue", () => {
     await waitFor(() =>
       expect(resolveQueueItem).toHaveBeenCalledWith(deviceQueue[1]),
     );
-    expect(
-      await screen.findByRole("heading", { name: "Local second track" }),
-    ).toBeVisible();
+    expect(await screen.findByText("Local second track")).toBeVisible();
     expect(openFile).not.toHaveBeenCalled();
+  });
+
+  it("keeps audio mounted when its originating route unmounts", async () => {
+    const source = {
+      url: "webview:persistent-audio",
+      title: "Persistent track",
+      element: "audio" as const,
+      isHls: false,
+      playbackId: "persistent-audio",
+    };
+    const route = (visible: boolean) => (
+      <>
+        <PersistentAudioPlayer />
+        {visible && (
+          <MediaPlayerDialog source={source} onClose={vi.fn()} />
+        )}
+      </>
+    );
+    const { rerender } = render(route(true));
+    const audio = await screen.findByLabelText("Persistent track");
+
+    rerender(route(false));
+
+    expect(screen.getByLabelText("Persistent track")).toBe(audio);
+  });
+
+  it("shows full artwork in the expanded player and keeps audio mounted in the dock", async () => {
+    const source = {
+      url: "webview:artwork-audio",
+      title: "Artwork track",
+      element: "audio" as const,
+      isHls: false,
+      playbackId: "artwork-audio",
+      thumbnailUrl: "https://example.com/artwork.jpg",
+    };
+    render(
+      <>
+        <PersistentAudioPlayer />
+        <MediaPlayerDialog
+          source={source}
+          audioQueue={queue}
+          onClose={vi.fn()}
+        />
+      </>,
+    );
+
+    const audio = await screen.findByLabelText("Artwork track");
+    expect(
+      screen.getByRole("region", { name: "Playing Artwork track" }),
+    ).toHaveClass("flex", "flex-col", "h-[100dvh]");
+    const artwork = screen.getByRole("img", {
+      name: "Artwork track artwork",
+    });
+    expect(artwork).toHaveAttribute("src", source.thumbnailUrl);
+    expect(artwork).toHaveClass("object-contain");
+
+    fireEvent.click(
+      screen.getByRole("button", { name: "Show audio queue" }),
+    );
+    expect(screen.getByRole("region", { name: "Audio play queue" })).toBeVisible();
+
+    let backHandled = false;
+    act(() => {
+      backHandled = dispatchAndroidBack();
+    });
+    expect(backHandled).toBe(true);
+    expect(
+      screen.queryByRole("region", { name: "Audio play queue" }),
+    ).not.toBeInTheDocument();
+
+    act(() => {
+      backHandled = dispatchAndroidBack();
+    });
+    expect(backHandled).toBe(true);
+    expect(screen.getByLabelText("Artwork track")).toBe(audio);
+    fireEvent.click(
+      screen.getByRole("button", { name: "Expand audio player" }),
+    );
+    expect(
+      screen.getByRole("button", { name: "Minimize audio player" }),
+    ).toBeVisible();
   });
 
   it("switches video playback to the audio player from media actions", async () => {
     render(
-      <MediaPlayerDialog
-        source={{
-          url: "webview:video",
-          title: "Video with audio",
-          element: "video",
-          isHls: false,
-          playbackId: "video-with-audio",
-        }}
-        onClose={vi.fn()}
-      />,
+      <>
+        <PersistentAudioPlayer />
+        <MediaPlayerDialog
+          source={{
+            url: "webview:video",
+            title: "Video with audio",
+            element: "video",
+            isHls: false,
+            playbackId: "video-with-audio",
+          }}
+          onClose={vi.fn()}
+        />
+      </>,
     );
 
     fireEvent.click(screen.getByRole("button", { name: "More media actions" }));
     fireEvent.click(screen.getByRole("menuitem", { name: "Play as audio" }));
 
-    expect(await screen.findByText("Audio track")).toBeVisible();
+    expect(
+      await screen.findByRole("heading", { name: "Video with audio" }),
+    ).toBeVisible();
   });
 
   it("starts a selected video from the in-player list automatically", async () => {

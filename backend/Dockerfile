@@ -6,13 +6,17 @@ ENV PYTHONDONTWRITEBYTECODE=1 \
 
 WORKDIR /app
 
-RUN apt-get update \
-    && apt-get install -y --no-install-recommends \
-       ca-certificates \
-       ffmpeg \
-       nodejs \
-       gosu \
-    && rm -rf /var/lib/apt/lists/*
+COPY ffmpeg-version.txt ./
+
+RUN set -eu; \
+    ffmpeg_version="$(cat ffmpeg-version.txt)"; \
+    apt-get update; \
+    if [ "$ffmpeg_version" = "latest" ]; then \
+      apt-get install -y --no-install-recommends ca-certificates ffmpeg nodejs gosu; \
+    else \
+      apt-get install -y --no-install-recommends ca-certificates "ffmpeg=$ffmpeg_version" nodejs gosu; \
+    fi; \
+    rm -rf /var/lib/apt/lists/*
 
 COPY requirements.txt ./
 

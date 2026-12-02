@@ -1,6 +1,7 @@
 import {
   useCallback,
   useEffect,
+  useMemo,
   useRef,
   useState,
   type PointerEvent as ReactPointerEvent,
@@ -8,11 +9,13 @@ import {
   type ChangeEvent,
 } from "react";
 import { Capacitor } from "@capacitor/core";
+import { registerAndroidBackHandler } from "@/lib/back-navigation.ts";
 import {
-  AudioLines,
   Check,
+  Captions,
   ChevronDown,
   Heart,
+  ListMusic,
   ListVideo,
   Lock,
   Maximize,
@@ -29,6 +32,7 @@ import {
   Unlock,
   Volume2,
   VolumeX,
+  X,
 } from "lucide-react";
 import {
   getMediaPlaybackErrorMessage,
@@ -45,6 +49,7 @@ import {
   setNativeOrientationLock,
 } from "@/services/native-display.ts";
 import { Button } from "@/components/ui/button.tsx";
+import MediaThumb from "@/components/media-thumb.tsx";
 import MediaPlayerActions from "@/components/media-player-actions.tsx";
 import { useAudioFavorites } from "@/hooks/use-audio-favorites.ts";
 import { usePlaybackPreferences } from "@/hooks/use-playback-preferences.ts";
@@ -55,6 +60,10 @@ import {
   loadPlaybackPreferences,
   savePlaybackPosition,
 } from "@/services/playback-preferences.ts";
+import {
+  searchTrackLyrics,
+  type TrackLyrics,
+} from "@/services/lyrics.ts";
 
 type MediaPlayerProps = {
   source: RemoteMediaSource & { title: string };
@@ -67,6 +76,10 @@ type MediaPlayerProps = {
   onAudioEnded?: () => void;
   onPlayAsAudio?: () => void;
   onClosePlayer?: () => void;
+  onMinimizeAudio?: () => void;
+  onExpandAudio?: () => void;
+  audioExpanded?: boolean;
+  audioDock?: boolean;
 };
 
 type PlayerAspect = "fit" | "fill" | "original";
@@ -78,6 +91,47 @@ type PlayerGesture = {
   startY: number;
   startValue: number;
 };
+type DisplayLyricLine = { time: number; text: string };
+type LyricsViewState = {
+  sourceKey: string;
+  lyrics: TrackLyrics | null;
+  open: boolean;
+  loading: boolean;
+  error: string | null;
+};
+
+function getDisplayLyricLines(
+  lyrics: TrackLyrics | null,
+  fallbackLyrics: string | undefined,
+  duration: number,
+): DisplayLyricLine[] {
+  const syncedText = lyrics?.syncedLyrics;
+  if (syncedText) {
+    const syncedLines = syncedText.split(/\r?\n/).flatMap((line) => {
+      const match = line.match(/^\[(\d+):(\d{2})(?:\.(\d{1,3}))?\](.*)$/);
+      if (!match) return [];
+      const fraction = match[3] ? Number(`0.${match[3]}`) : 0;
+      return [
+        {
+          time: Number(match[1]) * 60 + Number(match[2]) + fraction,
+          text: match[4].trim(),
+        },
+      ];
+    });
+    if (syncedLines.length > 0) return syncedLines;
+  }
+
+  const text = lyrics?.plainLyrics ?? fallbackLyrics;
+  if (!text) return [];
+  const lines = text.split(/\r?\n/).map((line) => line.trim()).filter(Boolean);
+  return lines.map((line, index) => ({
+    time:
+      lines.length > 1 && duration > 0
+        ? (index / (lines.length - 1)) * duration
+        : 0,
+    text: line,
+  }));
+}
 
 function formatTime(seconds: number): string {
   if (!Number.isFinite(seconds) || seconds < 0) return "0:00";
@@ -97,6 +151,10 @@ export default function MediaPlayer({
   onAudioEnded,
   onPlayAsAudio,
   onClosePlayer,
+  onMinimizeAudio,
+  onExpandAudio,
+  audioExpanded = false,
+  audioDock = false,
 }: MediaPlayerProps) {
   const videoRef = useRef<HTMLVideoElement>(null);
   const audioRef = useRef<HTMLAudioElement>(null);
@@ -106,6 +164,11 @@ export default function MediaPlayer({
   const lastSavedPosition = useRef(0);
   const autoplaySourceKey = useRef<string | null>(null);
   const activePointers = useRef(new Map<number, { x: number; y: number }>());
+  const audioSwipe = useRef<{
+    pointerId: number;
+    x: number;
+    y: number;
+  } | null>(null);
   const gesture = useRef<PlayerGesture | null>(null);
   const pinch = useRef<{ distance: number; scale: number } | null>(null);
   const lastTap = useRef<{ time: number; side: -1 | 0 | 1 } | null>(null);
@@ -118,7 +181,16 @@ export default function MediaPlayer({
   const lastNativePlaybackSync = useRef(0);
   const suppressNativePlaybackSync = useRef(false);
   const onNavigateAudioTrackRef = useRef(onNavigateAudioTrack);
+  const lyricsRequest = useRef<AbortController | null>(null);
   const previousTitle = useRef(source.title);
+  const lyricsSourceKey = `${source.playbackId ?? source.url}\u0000${source.title}`;
+  const initialTrackLyrics = useMemo(
+    () =>
+      source.lyrics
+        ? { plainLyrics: source.lyrics, syncedLyrics: null }
+        : null,
+    [source.lyrics],
+  );
   const [error, setError] = useState<string | null>(null);
   const [aspect, setAspect] = useState<PlayerAspect>("fit");
   const [controlsVisible, setControlsVisible] = useState(true);
@@ -137,6 +209,14 @@ export default function MediaPlayer({
   const [transitionTitle, setTransitionTitle] = useState("");
   const [aspectMenuOpen, setAspectMenuOpen] = useState(false);
   const [videoListOpen, setVideoListOpen] = useState(false);
+  const [audioQueueOpen, setAudioQueueOpen] = useState(false);
+  const [lyricsState, setLyricsState] = useState<LyricsViewState>(() => ({
+    sourceKey: lyricsSourceKey,
+    lyrics: initialTrackLyrics,
+    open: Boolean(source.lyrics),
+    loading: false,
+    error: null,
+  }));
   const [framePoster, setFramePoster] = useState<string | null>(null);
   const { preferences, update: updatePreferences } = usePlaybackPreferences();
   const {
@@ -163,10 +243,118 @@ export default function MediaPlayer({
   const nextVideoItem =
     videoQueue[videoQueueIndex + 1] ??
     (preferences.repeatMode === "all" ? videoQueue[0] : undefined);
+  const currentLyricsState =
+    lyricsState.sourceKey === lyricsSourceKey
+      ? lyricsState
+      : {
+          sourceKey: lyricsSourceKey,
+          lyrics: initialTrackLyrics,
+          open: Boolean(source.lyrics),
+          loading: false,
+          error: null,
+        };
+  const { lyrics: trackLyrics, open: lyricsOpen, loading: lyricsLoading, error: lyricsError } =
+    currentLyricsState;
+  const updateLyricsState = useCallback(
+    (patch: Partial<LyricsViewState>) => {
+      setLyricsState((current) => ({
+        ...(current.sourceKey === lyricsSourceKey
+          ? current
+          : {
+              sourceKey: lyricsSourceKey,
+              lyrics: initialTrackLyrics,
+              open: Boolean(source.lyrics),
+              loading: false,
+              error: null,
+            }),
+        ...patch,
+      }));
+    },
+    [initialTrackLyrics, lyricsSourceKey, source.lyrics],
+  );
+  const lyricLines = getDisplayLyricLines(trackLyrics, source.lyrics, duration);
+  let currentLyricIndex = 0;
+  for (let index = 0; index < lyricLines.length; index += 1) {
+    if ((lyricLines[index]?.time ?? Infinity) > currentTime) break;
+    currentLyricIndex = index;
+  }
+
+  useEffect(() => {
+    lyricsRequest.current?.abort();
+    lyricsRequest.current = null;
+    if (source.element !== "audio" || !audioExpanded || source.lyrics) {
+      return undefined;
+    }
+
+    const controller = new AbortController();
+    lyricsRequest.current = controller;
+    void Promise.resolve()
+      .then(() => {
+        if (controller.signal.aborted) return null;
+        updateLyricsState({ open: true, loading: true, error: null });
+        return searchTrackLyrics(
+          source.mediaInfo?.title ?? source.title,
+          source.creator ?? source.mediaInfo?.creator ?? "",
+          controller.signal,
+        );
+      })
+      .then((result) => {
+        if (controller.signal.aborted || !result) {
+          if (!controller.signal.aborted) {
+            updateLyricsState({
+              open: true,
+              lyrics: null,
+              error: "No lyrics were found for this song.",
+            });
+          }
+          return;
+        }
+        updateLyricsState({ open: true, lyrics: result, error: null });
+      })
+      .catch((caughtError: unknown) => {
+        if (controller.signal.aborted) return;
+        updateLyricsState({
+          open: true,
+          error:
+            caughtError instanceof Error
+              ? caughtError.message
+              : "Lyrics could not be searched right now.",
+        });
+      })
+      .finally(() => {
+        if (!controller.signal.aborted) {
+          updateLyricsState({ loading: false });
+          lyricsRequest.current = null;
+        }
+      });
+    return () => lyricsRequest.current?.abort();
+  }, [
+    audioExpanded,
+    lyricsSourceKey,
+    source.creator,
+    source.element,
+    source.lyrics,
+    source.mediaInfo?.creator,
+    source.mediaInfo?.title,
+    source.title,
+    updateLyricsState,
+  ]);
 
   useEffect(() => {
     onNavigateAudioTrackRef.current = onNavigateAudioTrack;
   }, [onNavigateAudioTrack]);
+
+  useEffect(() => {
+    if (!audioExpanded) return;
+    return registerAndroidBackHandler(() => {
+      if (audioQueueOpen) {
+        setAudioQueueOpen(false);
+        return true;
+      }
+      onMinimizeAudio?.();
+      return true;
+    });
+  }, [audioExpanded, audioQueueOpen, onMinimizeAudio]);
 
   const syncNativePlayback = useCallback(
     (force = false, playingOverride?: boolean) => {
@@ -185,6 +373,7 @@ export default function MediaPlayer({
       void updateNativePlayback({
         title: source.mediaInfo?.title ?? source.title,
         artist: source.creator ?? source.mediaInfo?.creator ?? "",
+        artworkUrl: source.thumbnailUrl ?? "",
         positionSeconds: Number.isFinite(player.currentTime)
           ? player.currentTime
           : 0,
@@ -218,6 +407,7 @@ export default function MediaPlayer({
       source.creator,
       source.element,
       source.mediaInfo,
+      source.thumbnailUrl,
       source.title,
     ],
   );
@@ -484,6 +674,72 @@ export default function MediaPlayer({
     } else {
       player.pause();
     }
+  };
+
+  const findLyrics = async () => {
+    updateLyricsState({ open: true, error: null });
+    if (trackLyrics || source.lyrics || lyricsLoading) return;
+
+    lyricsRequest.current?.abort();
+    const controller = new AbortController();
+    lyricsRequest.current = controller;
+    updateLyricsState({ open: true, loading: true });
+    try {
+      const result = await searchTrackLyrics(
+        source.mediaInfo?.title ?? source.title,
+        source.creator ?? source.mediaInfo?.creator ?? "",
+        controller.signal,
+      );
+      if (controller.signal.aborted) return;
+      updateLyricsState({
+        lyrics: result,
+        error: result ? null : "No lyrics were found for this song.",
+      });
+    } catch (caughtError) {
+      if (controller.signal.aborted) return;
+      updateLyricsState({
+        error:
+          caughtError instanceof Error
+            ? caughtError.message
+            : "Lyrics could not be searched right now.",
+      });
+    } finally {
+      if (!controller.signal.aborted) {
+        updateLyricsState({ loading: false });
+        lyricsRequest.current = null;
+      }
+    }
+  };
+
+  const handleAudioSwipeStart = (
+    event: ReactPointerEvent<HTMLDivElement>,
+  ) => {
+    if (
+      event.button !== 0 ||
+      (event.target as HTMLElement).closest("[data-player-controls]")
+    ) {
+      return;
+    }
+    audioSwipe.current = {
+      pointerId: event.pointerId,
+      x: event.clientX,
+      y: event.clientY,
+    };
+  };
+
+  const handleAudioSwipeEnd = (
+    event: ReactPointerEvent<HTMLDivElement>,
+  ) => {
+    const start = audioSwipe.current;
+    audioSwipe.current = null;
+    if (!start || start.pointerId !== event.pointerId) return;
+    const deltaX = event.clientX - start.x;
+    const deltaY = event.clientY - start.y;
+    if (Math.abs(deltaX) < 60 || Math.abs(deltaX) < Math.abs(deltaY) * 1.25) {
+      return;
+    }
+    event.preventDefault();
+    onNavigateAudioTrack?.(deltaX < 0 ? 1 : -1);
   };
 
   const handleStageClick = (event: ReactMouseEvent<HTMLDivElement>) => {
@@ -1113,6 +1369,53 @@ export default function MediaPlayer({
     [],
   );
 
+  const audioElement =
+    source.element === "audio" ? (
+      <audio
+        ref={audioRef}
+        className="hidden"
+        controls={false}
+        loop={preferences.repeatMode === "one"}
+        preload="metadata"
+        aria-label={source.title}
+        onCanPlay={() => {
+          const player = audioRef.current;
+          if (!player || !player.paused) return;
+          void player.play().catch((caughtError: unknown) =>
+            setError(
+              caughtError instanceof Error
+                ? `Audio could not start automatically: ${caughtError.message}`
+                : "Audio could not start automatically. Try the play control.",
+            ),
+          );
+        }}
+        onPlay={() => {
+          setIsPlaying(true);
+          syncNativePlayback(true, true);
+        }}
+        onLoadedMetadata={handleLoadedMetadata}
+        onTimeUpdate={handleTimeUpdate}
+        onPause={handlePause}
+        onVolumeChange={(event) => setVolume(event.currentTarget.volume)}
+        onEnded={() => {
+          setIsPlaying(false);
+          saveCurrentPosition(true);
+          if (isAndroid) {
+            void stopNativePlayback().catch((caughtError: unknown) => {
+              console.error(
+                "Could not stop Android background playback.",
+                caughtError,
+              );
+            });
+          }
+          onAudioEnded?.();
+        }}
+        onError={() =>
+          setError(getMediaPlaybackErrorMessage(audioRef.current?.error))
+        }
+      />
+    ) : null;
+
   return (
     <div
       ref={playerRootRef}
@@ -1135,44 +1438,430 @@ export default function MediaPlayer({
       className={
         source.element === "video"
           ? "fixed inset-0 z-[100] flex h-[100dvh] min-h-0 w-full flex-col overflow-hidden bg-black text-white"
-          : "space-y-3"
+          : audioExpanded
+            ? "relative h-full min-h-0 w-full overflow-hidden"
+            : audioDock
+              ? "w-full"
+              : "space-y-3"
       }
     >
       {source.element === "audio" ? (
-        <div className="w-full max-w-3xl space-y-4 rounded-2xl border border-border bg-card/70 p-4 sm:p-6">
-          <audio
-            ref={audioRef}
-            controls={false}
-            loop={preferences.repeatMode === "one"}
-            preload="metadata"
-            aria-label={source.title}
-            onPlay={() => {
-              setIsPlaying(true);
-              syncNativePlayback(true, true);
-            }}
-            onLoadedMetadata={handleLoadedMetadata}
-            onTimeUpdate={handleTimeUpdate}
-            onPause={handlePause}
-            onVolumeChange={(event) => setVolume(event.currentTarget.volume)}
-            onEnded={() => {
-              setIsPlaying(false);
-              saveCurrentPosition(true);
-              if (isAndroid) {
-                void stopNativePlayback().catch((caughtError: unknown) => {
-                  console.error(
-                    "Could not stop Android background playback.",
-                    caughtError,
-                  );
-                });
-              }
-              onAudioEnded?.();
-            }}
-            onError={() =>
-              setError(getMediaPlaybackErrorMessage(audioRef.current?.error))
-            }
-          />
+        <>
+          {audioElement}
+          {audioExpanded && (
+            <div className="relative flex h-full min-h-0 flex-col overflow-hidden bg-[#10100f] text-white">
+              {source.thumbnailUrl && (
+                <img
+                  src={source.thumbnailUrl}
+                  alt=""
+                  aria-hidden="true"
+                  className="pointer-events-none absolute inset-0 size-full scale-110 object-cover opacity-25 blur-3xl"
+                />
+              )}
+              <div className="pointer-events-none absolute inset-0 bg-gradient-to-b from-black/50 via-black/35 to-black/75" />
+              <header className="relative z-10 flex items-center justify-between gap-3 px-4 pt-[max(1rem,env(safe-area-inset-top))] sm:px-7">
+                <Button
+                  type="button"
+                  variant="ghost"
+                  size="icon"
+                  aria-label="Minimize audio player"
+                  onClick={onMinimizeAudio}
+                  className="text-white hover:bg-white/10 hover:text-white"
+                >
+                  <ChevronDown />
+                </Button>
+                <div className="min-w-0 flex-1 text-center">
+                  <p className="text-xs uppercase tracking-[0.18em] text-white/60">
+                    Now playing
+                  </p>
+                </div>
+                <div className="flex items-center">
+                  {source.playbackId && (
+                    <Button
+                      type="button"
+                      variant="ghost"
+                      size="icon"
+                      aria-label={
+                        isFavorite
+                          ? `Remove ${source.title} from favorites`
+                          : `Add ${source.title} to favorites`
+                      }
+                      aria-pressed={isFavorite}
+                      onClick={() => {
+                        if (source.playbackId) {
+                          toggleFavorite(source.playbackId);
+                        }
+                      }}
+                      className="text-white hover:bg-white/10 hover:text-white"
+                    >
+                      <Heart
+                        className={isFavorite ? "fill-current text-rose-400" : ""}
+                      />
+                    </Button>
+                  )}
+                  <Button
+                    type="button"
+                    variant="ghost"
+                    size="icon"
+                    aria-label={
+                      lyricsOpen ? "Hide song lyrics" : "Search lyrics online"
+                    }
+                    aria-pressed={lyricsOpen}
+                    onClick={() => {
+                      if (lyricsOpen) updateLyricsState({ open: false });
+                      else void findLyrics();
+                    }}
+                    className="text-white hover:bg-white/10 hover:text-white"
+                  >
+                    <Captions />
+                  </Button>
+                  <MediaPlayerActions source={source} />
+                  {onClosePlayer && (
+                    <Button
+                      type="button"
+                      variant="ghost"
+                      size="icon"
+                      aria-label="Stop and close audio player"
+                      onClick={onClosePlayer}
+                      className="text-white hover:bg-white/10 hover:text-white"
+                    >
+                      <X />
+                    </Button>
+                  )}
+                </div>
+              </header>
+
+              {audioQueueOpen && audioQueue.length > 0 && (
+                <section
+                  id="audio-play-queue"
+                  aria-label="Audio play queue"
+                  className="absolute inset-x-0 top-16 bottom-44 z-20 mx-3 flex flex-col overflow-hidden rounded-2xl border border-white/10 bg-black/65 p-3 shadow-2xl backdrop-blur-2xl sm:inset-x-auto sm:left-1/2 sm:w-[min(34rem,calc(100vw-2rem))] sm:-translate-x-1/2"
+                >
+                  <div className="flex items-center justify-between pb-2">
+                    <div>
+                      <h2 className="font-semibold">Up next</h2>
+                      <p className="text-xs text-white/60">
+                        {audioQueue.length} tracks
+                      </p>
+                    </div>
+                    <Button
+                      type="button"
+                      variant="ghost"
+                      size="icon"
+                      aria-label="Close audio queue"
+                      onClick={() => setAudioQueueOpen(false)}
+                      className="text-white hover:bg-white/10 hover:text-white"
+                    >
+                      <X />
+                    </Button>
+                  </div>
+                  <div className="min-h-0 flex-1 space-y-1 overflow-y-auto">
+                    {audioQueue.map((item) => {
+                      const isCurrentTrack = item.id === source.playbackId;
+                      return (
+                        <button
+                          key={item.id}
+                          type="button"
+                          aria-label={
+                            item.creator
+                              ? `${item.title} ${item.creator}`
+                              : item.title
+                          }
+                          aria-current={isCurrentTrack ? "true" : undefined}
+                          onClick={() => {
+                            onSelectAudioTrack?.(item.id);
+                            setAudioQueueOpen(false);
+                          }}
+                          className={`flex w-full items-center gap-3 rounded-xl px-2 py-2 text-left transition-colors ${
+                            isCurrentTrack
+                              ? "bg-white/15 text-white"
+                              : "text-white/85 hover:bg-white/10"
+                          }`}
+                        >
+                          <MediaThumb
+                            src={item.thumbnailUrl}
+                            alt=""
+                            kind="audio"
+                            className="size-11 rounded-lg bg-white/10"
+                            fit="contain"
+                          />
+                          <span className="min-w-0 flex-1">
+                            <span className="block truncate text-sm font-medium">
+                              {item.title}
+                            </span>
+                            <span className="block truncate text-xs text-white/60">
+                              {item.creator}
+                            </span>
+                          </span>
+                          {isCurrentTrack && (
+                            <span className="text-xs text-primary">Playing</span>
+                          )}
+                        </button>
+                      );
+                    })}
+                  </div>
+                </section>
+              )}
+
+              <div
+                className="relative z-10 flex min-h-0 flex-1 flex-col items-center justify-center overflow-hidden px-6 py-5"
+                onPointerDown={handleAudioSwipeStart}
+                onPointerUp={handleAudioSwipeEnd}
+                onPointerCancel={() => {
+                  audioSwipe.current = null;
+                }}
+                style={{ touchAction: "pan-y" }}
+              >
+                {lyricsOpen && lyricLines.length > 0 && (
+                  <div
+                    role="region"
+                    aria-label="Song lyrics"
+                    className="pointer-events-none absolute inset-0 z-0 overflow-hidden"
+                    style={{
+                      maskImage:
+                        "linear-gradient(to bottom, transparent 0%, black 22%, black 75%, transparent 100%)",
+                      WebkitMaskImage:
+                        "linear-gradient(to bottom, transparent 0%, black 22%, black 75%, transparent 100%)",
+                    }}
+                  >
+                    {lyricLines.map((line, index) => {
+                      const distance = index - currentLyricIndex;
+                      if (Math.abs(distance) > 8) return null;
+                      return (
+                        <p
+                          key={`${index}-${line.time}`}
+                          className="absolute inset-x-3 text-center text-base font-semibold leading-relaxed text-white/90 drop-shadow-lg transition-[top,opacity] duration-700 ease-out sm:text-lg"
+                          style={{
+                            top: `calc(50% + ${distance * 2.8}rem)`,
+                            opacity: Math.max(0, 1 - Math.abs(distance) / 8),
+                            transform: "translateY(-50%)",
+                          }}
+                        >
+                          {line.text}
+                        </p>
+                      );
+                    })}
+                  </div>
+                )}
+                {lyricsOpen && lyricLines.length === 0 && (
+                  <div
+                    role="status"
+                    className="absolute right-4 bottom-3 left-4 z-20 rounded-xl border border-white/10 bg-black/70 p-3 text-center text-sm text-white shadow-xl backdrop-blur"
+                  >
+                    {lyricsLoading ? (
+                      "Searching for lyrics…"
+                    ) : (
+                      <>
+                        <p>{lyricsError ?? "No lyrics are available for this song yet."}</p>
+                        <a
+                          href={`https://www.google.com/search?q=${encodeURIComponent(
+                            `${source.mediaInfo?.title ?? source.title} ${source.creator ?? source.mediaInfo?.creator ?? ""} lyrics`,
+                          )}`}
+                          target="_blank"
+                          rel="noopener noreferrer"
+                          className="mt-1 inline-block text-primary underline underline-offset-2"
+                        >
+                          Search the web for lyrics
+                        </a>
+                      </>
+                    )}
+                  </div>
+                )}
+                <MediaThumb
+                  src={source.thumbnailUrl ?? ""}
+                  alt={`${source.title} artwork`}
+                  kind="audio"
+                  className="relative z-10 size-[min(56dvh,78vw)] max-h-[min(56dvh,28rem)] max-w-[min(78vw,28rem)] rounded-2xl bg-transparent shadow-2xl sm:rounded-3xl"
+                  fit="contain"
+                />
+                <div className="relative z-10 mt-5 w-full max-w-xl text-center">
+                  <h1 className="truncate text-xl font-semibold sm:text-2xl">
+                    {source.title}
+                  </h1>
+                  <p className="mt-1 truncate text-sm text-white/65">
+                    {source.creator ?? source.mediaInfo?.creator ?? "Unknown artist"}
+                  </p>
+                </div>
+              </div>
+
+              <div className="relative z-10 mt-auto space-y-3 bg-black/20 px-5 pt-4 pb-[max(1.25rem,env(safe-area-inset-bottom))] backdrop-blur-xl sm:px-8">
+                <div className="flex items-center gap-3 text-xs text-white/65">
+                  <span className="w-10 text-right tabular-nums">
+                    {formatTime(currentTime)}
+                  </span>
+                  <input
+                    type="range"
+                    min={0}
+                    max={Math.max(duration, 0.1)}
+                    step={0.1}
+                    value={Math.min(currentTime, duration || currentTime)}
+                    aria-label="Seek audio"
+                    disabled={!duration}
+                    onChange={handleSeekChange}
+                    className="min-w-0 flex-1 accent-primary"
+                  />
+                  <span className="w-10 tabular-nums">
+                    {formatTime(duration)}
+                  </span>
+                </div>
+                <div className="flex items-center justify-between">
+                  <div className="flex items-center gap-1">
+                    <Button
+                      type="button"
+                      variant="ghost"
+                      size="icon"
+                      aria-label="Show audio queue"
+                      aria-expanded={audioQueueOpen}
+                      aria-controls="audio-play-queue"
+                      disabled={!audioQueue.length || !onSelectAudioTrack}
+                      onClick={() => setAudioQueueOpen((open) => !open)}
+                      className="text-white hover:bg-white/10 hover:text-white"
+                    >
+                      <ListMusic />
+                    </Button>
+                    <Button
+                      type="button"
+                      variant="ghost"
+                      size="icon"
+                      aria-label={
+                        preferences.shufflePlayback
+                          ? "Turn shuffle off"
+                          : "Turn shuffle on"
+                      }
+                      aria-pressed={preferences.shufflePlayback}
+                      onClick={() =>
+                        updatePreferences({
+                          shufflePlayback: !preferences.shufflePlayback,
+                        })
+                      }
+                      className="text-white hover:bg-white/10 hover:text-white"
+                    >
+                      <Shuffle
+                        className={
+                          preferences.shufflePlayback ? "text-primary" : ""
+                        }
+                      />
+                    </Button>
+                  </div>
+                  <div className="flex items-center gap-3 sm:gap-6">
+                    <Button
+                      type="button"
+                      variant="ghost"
+                      size="icon"
+                      aria-label="Previous audio track"
+                      disabled={
+                        !onNavigateAudioTrack ||
+                        audioQueueIndex < 0 ||
+                        (audioQueueIndex === 0 &&
+                          preferences.repeatMode !== "all")
+                      }
+                      onClick={() => onNavigateAudioTrack?.(-1)}
+                      className="text-white hover:bg-white/10 hover:text-white"
+                    >
+                      <SkipBack className="size-6" />
+                    </Button>
+                    <Button
+                      type="button"
+                      variant="secondary"
+                      size="icon-lg"
+                      aria-label={isPlaying ? "Pause audio" : "Play audio"}
+                      onClick={togglePlayback}
+                      className="rounded-full bg-white text-black hover:bg-white/85"
+                    >
+                      {isPlaying ? <Pause /> : <Play />}
+                    </Button>
+                    <Button
+                      type="button"
+                      variant="ghost"
+                      size="icon"
+                      aria-label="Next audio track"
+                      disabled={
+                        !onNavigateAudioTrack ||
+                        audioQueueIndex < 0 ||
+                        (audioQueueIndex >= audioQueue.length - 1 &&
+                          preferences.repeatMode !== "all" &&
+                          !preferences.shufflePlayback)
+                      }
+                      onClick={() => onNavigateAudioTrack?.(1)}
+                      className="text-white hover:bg-white/10 hover:text-white"
+                    >
+                      <SkipForward className="size-6" />
+                    </Button>
+                  </div>
+                  <Button
+                    type="button"
+                    variant="ghost"
+                    size="icon"
+                    aria-label={`Repeat mode: ${preferences.repeatMode}`}
+                    onClick={cycleRepeatMode}
+                    className="text-white hover:bg-white/10 hover:text-white"
+                  >
+                    {preferences.repeatMode === "one" ? (
+                      <Repeat1 className="text-primary" />
+                    ) : (
+                      <Repeat
+                        className={
+                          preferences.repeatMode === "all" ? "text-primary" : ""
+                        }
+                      />
+                    )}
+                  </Button>
+                </div>
+                <div className="flex flex-wrap items-center justify-center gap-3 text-white/65">
+                  <Volume2 className="size-4 shrink-0" />
+                  <input
+                    type="range"
+                    min={0}
+                    max={1}
+                    step={0.01}
+                    value={volume}
+                    aria-label="Audio volume"
+                    onChange={handleVolumeChange}
+                    className="w-32 max-w-[35vw] accent-primary"
+                  />
+                  <Button
+                    type="button"
+                    variant="ghost"
+                    size="sm"
+                    disabled={preferences.audioBoostPercent <= 100}
+                    onClick={() => void enableAudioBoost()}
+                    className="text-xs text-white/75 hover:bg-white/10 hover:text-white"
+                  >
+                    {boostEnabled
+                      ? "Boost enabled"
+                      : preferences.audioBoostPercent > 100
+                        ? "Enable boost"
+                        : "Set boost in Settings"}
+                  </Button>
+                </div>
+              </div>
+            </div>
+          )}
+          {!audioExpanded && (
+            <div
+              className={`w-full space-y-3 rounded-2xl border border-border/70 bg-card/60 p-3 shadow-xl backdrop-blur-xl sm:p-4 ${
+                audioDock ? "" : "mx-auto max-w-3xl"
+              }`}
+            >
           <div className="flex items-center gap-3">
-            <AudioLines className="size-8 shrink-0 text-primary" />
+            {onExpandAudio && (
+              <Button
+                type="button"
+                variant="ghost"
+                size="icon"
+                aria-label="Expand audio player"
+                onClick={onExpandAudio}
+              >
+                <Maximize />
+              </Button>
+            )}
+            <MediaThumb
+              src={source.thumbnailUrl ?? ""}
+              alt={`${source.title} artwork`}
+              kind="audio"
+              className="size-14 rounded-xl sm:size-16"
+              fit="contain"
+            />
             <div className="min-w-0 flex-1">
               <p className="truncate font-semibold">{source.title}</p>
               <p className="text-sm text-muted-foreground">
@@ -1205,20 +1894,87 @@ export default function MediaPlayer({
               key={source.playbackId ?? source.url}
               source={source}
             />
+            {onClosePlayer && (
+              <Button
+                type="button"
+                variant="ghost"
+                size="icon-sm"
+                aria-label="Stop and close audio player"
+                onClick={onClosePlayer}
+              >
+                <X />
+              </Button>
+            )}
           </div>
           {audioQueue.length > 0 && onSelectAudioTrack && (
-            <select
-              aria-label="Audio play queue"
-              value={source.playbackId ?? ""}
-              onChange={(event) => onSelectAudioTrack(event.target.value)}
-              className="h-10 w-full rounded-xl border border-border bg-background px-3 text-sm"
-            >
-              {audioQueue.map((item) => (
-                <option key={item.id} value={item.id}>
-                  {item.title} — {item.creator}
-                </option>
-              ))}
-            </select>
+            <div className="space-y-2">
+              <Button
+                type="button"
+                variant="ghost"
+                size="sm"
+                aria-label="Show audio queue"
+                aria-expanded={audioQueueOpen}
+                aria-controls="audio-play-queue"
+                onClick={() => setAudioQueueOpen((open) => !open)}
+                className="gap-2"
+              >
+                <ListMusic />
+                Queue · {audioQueue.length}
+                <ChevronDown
+                  className={`transition-transform ${
+                    audioQueueOpen ? "rotate-180" : ""
+                  }`}
+                />
+              </Button>
+              {audioQueueOpen && (
+                <div
+                  id="audio-play-queue"
+                  aria-label="Audio play queue"
+                  className="max-h-44 space-y-1 overflow-y-auto rounded-xl border border-border/70 bg-background/50 p-1"
+                >
+                  {audioQueue.map((item) => {
+                    const isCurrentTrack = item.id === source.playbackId;
+                    return (
+                      <button
+                        key={item.id}
+                        type="button"
+                        aria-label={
+                          item.creator
+                            ? `${item.title} ${item.creator}`
+                            : item.title
+                        }
+                        aria-current={isCurrentTrack ? "true" : undefined}
+                        onClick={() => {
+                          onSelectAudioTrack(item.id);
+                          setAudioQueueOpen(false);
+                        }}
+                        className={`flex w-full items-center gap-3 rounded-lg px-2 py-1.5 text-left transition-colors ${
+                          isCurrentTrack
+                            ? "bg-primary/10 text-primary"
+                            : "hover:bg-muted"
+                        }`}
+                      >
+                        <MediaThumb
+                          src={item.thumbnailUrl}
+                          alt=""
+                          kind="audio"
+                          className="size-10 rounded-md"
+                        />
+                        <span className="min-w-0 flex-1">
+                          <span className="block truncate text-sm font-medium">
+                            {item.title}
+                          </span>
+                          <span className="block truncate text-xs text-muted-foreground">
+                            {item.creator}
+                          </span>
+                        </span>
+                        {isCurrentTrack && <Play className="size-4 shrink-0" />}
+                      </button>
+                    );
+                  })}
+                </div>
+              )}
+            </div>
           )}
           <div className="flex items-center gap-2 text-xs text-muted-foreground">
             <span className="w-10 text-right tabular-nums">
@@ -1376,7 +2132,9 @@ export default function MediaPlayer({
               {favoriteError}
             </p>
           )}
-        </div>
+            </div>
+          )}
+        </>
       ) : (
         <>
           <div

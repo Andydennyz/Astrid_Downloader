@@ -97,6 +97,9 @@ describe("network status indicators", () => {
     expect(
       screen.getByRole("status", { name: "Backend unavailable" }),
     ).toBeVisible();
+    expect(
+      screen.getByText(/backend is temporarily unavailable/i),
+    ).toBeVisible();
     expect(screen.queryByText(/You’re offline/)).not.toBeInTheDocument();
   });
 });

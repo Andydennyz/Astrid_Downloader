@@ -29,13 +29,24 @@ export type VideoQuality =
 
 /** Audio output preference. "best" keeps the source codec untouched. */
 export type AudioFormat = "best" | "mp3" | "m4a" | "wav" | "flac";
+export type AudioExtractionFormat = "mp3" | "aac" | "wav" | "flac" | "ogg";
 
 export type DownloadMode = "video+audio" | "video" | "audio";
 
 export type ContainerPreference = "mp4" | "webm";
 
 export type FileExtension =
-  "mp4" | "webm" | "mkv" | "m4a" | "mp3" | "opus" | "wav" | "flac";
+  | "mp4"
+  | "webm"
+  | "mkv"
+  | "m4a"
+  | "mp3"
+  | "opus"
+  | "wav"
+  | "flac"
+  | "ogg"
+  | "gif"
+  | "m3u8";
 
 /** One stream the source exposes, as reported by the analyzer. */
 export type FormatOption = {
@@ -77,6 +88,7 @@ export type MediaPlaybackSource = {
   sourceUrl?: string;
   creator?: string;
   thumbnailUrl?: string;
+  lyrics?: string;
   mediaInfo?: MediaInfo;
   localFileDetails?: LocalMediaFileDetails;
 };
@@ -96,6 +108,18 @@ export type FormatSelection = {
   container: ContainerPreference;
   /** Explicit backend format id; overrides the preferences above when set. */
   customFormatId?: string;
+  operation?:
+    | "video-transcode"
+    | "video-compression"
+    | "audio-extraction"
+    | "gif-conversion"
+    | "hls-streaming";
+  targetHeight?: 360 | 480 | 720 | 1080;
+  inputExtension?: string;
+  outputFormat?: AudioExtractionFormat;
+  sourceLibraryId?: string;
+  startTimeSec?: number;
+  clipDurationSec?: number;
 };
 
 export type DownloadRequest = {
@@ -167,7 +191,17 @@ export type LibraryItem = {
   filePath: string;
   sourceUrl: string;
   platform: Platform;
+  videoThumbnails?: VideoThumbnail[];
+  thumbnailGenerationStatus?: ThumbnailGenerationStatus;
 };
+
+export type VideoThumbnail = {
+  url: string;
+  timeSec: number;
+};
+
+export type ThumbnailGenerationStatus =
+  "pending" | "processing" | "ready" | "failed";
 
 export type MediaQueueItem = Partial<LibraryItem> &
   Pick<

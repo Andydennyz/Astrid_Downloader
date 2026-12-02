@@ -10,10 +10,12 @@ const {
   readDeviceFile,
   writeDeviceFile,
   downloadFile,
+  uploadFile,
   makeDirectory,
   getUri,
   downloadToDownloads,
   getDownloadUri,
+  addListener,
 } = vi.hoisted(() => ({
   getSupabaseSession: vi.fn(),
   getGuestToken: vi.fn(),
@@ -23,16 +25,18 @@ const {
   readDeviceFile: vi.fn(),
   writeDeviceFile: vi.fn(),
   downloadFile: vi.fn(),
+  uploadFile: vi.fn(),
   makeDirectory: vi.fn(),
   getUri: vi.fn(),
   downloadToDownloads: vi.fn(),
   getDownloadUri: vi.fn(),
+  addListener: vi.fn(),
 }));
 
 vi.mock("../lib/supabase.ts", () => ({ getSupabaseSession }));
 vi.mock("../lib/guest.ts", () => ({ getGuestToken }));
 vi.mock("@capacitor/file-transfer", () => ({
-  FileTransfer: { downloadFile },
+  FileTransfer: { addListener, downloadFile, uploadFile },
 }));
 vi.mock("@capacitor/filesystem", () => ({
   Directory: { Documents: "DOCUMENTS" },
@@ -117,6 +121,314 @@ describe("HTTP service authentication", () => {
         headers: expect.objectContaining({ "X-Guest-Token": "guest-token" }),
       }),
     );
+  });
+
+  it("uploads a video with guest auth and reports upload progress", async () => {
+    getSupabaseSession.mockResolvedValue(null);
+    getGuestToken.mockReturnValue("guest-token");
+    const responsePayload = {
+      id: "job-transcode",
+      request: {
+        sourceUrl: "",
+        title: "Test video",
+        creator: "Uploaded video",
+        thumbnailUrl: "",
+        durationSec: 0,
+        destination: ".",
+        filename: "Test video",
+        selection: {
+          mode: "video",
+          videoQuality: "720p",
+          audioFormat: "best",
+          container: "mp4",
+          operation: "video-transcode",
+          targetHeight: 720,
+          inputExtension: "mp4",
+        },
+      },
+      kind: "video",
+      extension: "mp4",
+      qualityLabel: "720p",
+      status: "queued",
+      progress: 0,
+      downloadedBytes: 0,
+      totalBytes: null,
+      speedBps: null,
+      etaSec: null,
+      createdAt: "2026-01-01T00:00:00Z",
+    };
+    class MockXhr extends EventTarget {
+      static latest: MockXhr | undefined;
+
+      upload = new EventTarget();
+      status = 200;
+      statusText = "";
+      responseText = JSON.stringify(responsePayload);
+      headers: Record<string, string> = {};
+      body: XMLHttpRequestBodyInit | null = null;
+
+      constructor() {
+        super();
+        MockXhr.latest = this;
+      }
+
+      open = vi.fn();
+
+      setRequestHeader(name: string, value: string) {
+        this.headers[name] = value;
+      }
+
+      send(body: XMLHttpRequestBodyInit | null) {
+        this.body = body;
+        this.upload.dispatchEvent(
+          new ProgressEvent("progress", {
+            lengthComputable: true,
+            loaded: 4,
+            total: 4,
+          }),
+        );
+        this.dispatchEvent(new Event("load"));
+      }
+    }
+    vi.stubGlobal("XMLHttpRequest", MockXhr);
+    const file = new File(["video"], "Test clip.mp4", { type: "video/mp4" });
+    const onProgress = vi.fn();
+    const services = createHttpServices();
+
+    const job = await services.videoTranscodes.upload(file, 720, onProgress);
+    const xhrInstance = MockXhr.latest;
+    if (!xhrInstance)
+      throw new Error("The video upload did not create an XHR.");
+
+    expect(job.id).toBe("job-transcode");
+    expect(xhrInstance.headers).toMatchObject({
+      "Content-Type": "application/octet-stream",
+      "X-MediaDock-Target-Height": "720",
+      "X-MediaDock-Filename": "Test%20clip.mp4",
+      "X-Guest-Token": "guest-token",
+    });
+
+    expect(xhrInstance.body).toBe(file);
+    expect(onProgress).toHaveBeenCalledWith(1);
+
+    await services.videoCompressions.upload(file, onProgress);
+    const compressionXhr = MockXhr.latest;
+    if (!compressionXhr)
+      throw new Error("The video compression upload did not create an XHR.");
+    expect(compressionXhr.open).toHaveBeenCalledWith(
+      "POST",
+      "/api/v1/compressions",
+    );
+    expect(compressionXhr.headers).toMatchObject({
+      "X-MediaDock-Filename": "Test%20clip.mp4",
+      "X-Guest-Token": "guest-token",
+    });
+    expect(compressionXhr.body).toBe(file);
+
+    await services.audioExtractions.upload(file, "ogg", onProgress);
+    const audioXhr = MockXhr.latest;
+    if (!audioXhr)
+      throw new Error("The audio extraction upload did not create an XHR.");
+    expect(audioXhr.open).toHaveBeenCalledWith(
+      "POST",
+      "/api/v1/audio-extractions",
+    );
+    expect(audioXhr.headers).toMatchObject({
+      "X-MediaDock-Audio-Format": "ogg",
+      "X-MediaDock-Filename": "Test%20clip.mp4",
+      "X-Guest-Token": "guest-token",
+    });
+    expect(audioXhr.body).toBe(file);
+  });
+
+  it("re-uploads a device-only video with guest auth for thumbnail generation", async () => {
+    vi.spyOn(Capacitor, "getPlatform").mockReturnValue("web");
+    getSupabaseSession.mockResolvedValue(null);
+    getGuestToken.mockReturnValue("guest-token");
+    const file = new File(["video-data"], "clip.mp4", { type: "video/mp4" });
+    readDeviceFile.mockResolvedValue(file);
+    uploadFile.mockResolvedValue({ responseCode: "200" });
+
+    await createHttpServices().library.regenerateThumbnails(
+      "lib_video-1",
+      "MediaDock/videos/clip.mp4",
+    );
+
+    expect(uploadFile).toHaveBeenCalledWith(
+      expect.objectContaining({
+        url: "/api/v1/library/lib_video-1/thumbnails",
+        path: "MediaDock/videos/clip.mp4",
+        blob: file,
+        fileKey: "file",
+        headers: { "X-Guest-Token": "guest-token" },
+      }),
+    );
+  });
+
+  it("uses the native Android media URI for thumbnail re-uploads", async () => {
+    vi.spyOn(Capacitor, "getPlatform").mockReturnValue("android");
+    getGuestToken.mockReturnValue("guest-token");
+    getMediaDockRelativePath.mockReturnValue("MediaDock/videos/clip.mp4");
+    getDownloadUri.mockResolvedValue({
+      uri: "content://media/external/video/media/7",
+    });
+    uploadFile.mockResolvedValue({ responseCode: "200" });
+
+    await createHttpServices().library.regenerateThumbnails(
+      "lib_video-1",
+      "MediaDock/videos/clip.mp4",
+    );
+
+    expect(getDownloadUri).toHaveBeenCalledWith({
+      relativePath: "videos/clip.mp4",
+    });
+    expect(uploadFile).toHaveBeenCalledWith(
+      expect.objectContaining({
+        url: "/api/v1/library/lib_video-1/thumbnails",
+        path: "content://media/external/video/media/7",
+        headers: { "X-Guest-Token": "guest-token" },
+      }),
+    );
+  });
+
+  it("uploads a library video from Android storage to create a GIF", async () => {
+    vi.spyOn(Capacitor, "getPlatform").mockReturnValue("android");
+    getGuestToken.mockReturnValue("guest-token");
+    getMediaDockRelativePath.mockReturnValue("MediaDock/videos/clip.mp4");
+    getDownloadUri.mockResolvedValue({
+      uri: "content://media/external/video/media/7",
+    });
+    addListener.mockResolvedValue({ remove: vi.fn() });
+    uploadFile.mockResolvedValue({
+      responseCode: "200",
+      response: JSON.stringify({
+        id: "job-gif",
+        extension: "gif",
+        kind: "video",
+        qualityLabel: "GIF · 12 fps · 480 px",
+        status: "queued",
+        request: {
+          selection: { operation: "gif-conversion" },
+        },
+      }),
+    });
+
+    const job = await createHttpServices().library.createGif(
+      { id: "lib-video-1", filename: "MediaDock/videos/clip.mp4" },
+      2.5,
+      4,
+      vi.fn(),
+    );
+
+    expect(job).toMatchObject({ id: "job-gif", extension: "gif" });
+    expect(getDownloadUri).toHaveBeenCalledWith({
+      relativePath: "videos/clip.mp4",
+    });
+    expect(uploadFile).toHaveBeenCalledWith(
+      expect.objectContaining({
+        url: "/api/v1/library/lib-video-1/gifs",
+        params: { startTimeSec: "2.5", clipDurationSec: "4" },
+        path: "content://media/external/video/media/7",
+        fileKey: "file",
+        headers: { "X-Guest-Token": "guest-token" },
+      }),
+    );
+    expect(addListener).toHaveBeenCalledWith("progress", expect.any(Function));
+  });
+
+  it("uploads a device-only library video to prepare an HLS stream", async () => {
+    vi.spyOn(Capacitor, "getPlatform").mockReturnValue("android");
+    getGuestToken.mockReturnValue("guest-token");
+    getMediaDockRelativePath.mockReturnValue("MediaDock/videos/clip.mp4");
+    getDownloadUri.mockResolvedValue({
+      uri: "content://media/external/video/media/7",
+    });
+    addListener.mockResolvedValue({ remove: vi.fn() });
+    uploadFile.mockResolvedValue({
+      responseCode: "200",
+      response: JSON.stringify({
+        id: "job-hls",
+        extension: "m3u8",
+        kind: "video",
+        qualityLabel: "Adaptive HLS",
+        status: "queued",
+        request: {
+          selection: {
+            operation: "hls-streaming",
+            sourceLibraryId: "lib-video-1",
+          },
+        },
+      }),
+    });
+
+    const job = await createHttpServices().library.prepareHls(
+      {
+        id: "lib-video-1",
+        filename: "MediaDock/videos/clip.mp4",
+        filePath: "",
+      },
+      vi.fn(),
+    );
+
+    expect(job).toMatchObject({ id: "job-hls", extension: "m3u8" });
+    expect(uploadFile).toHaveBeenCalledWith(
+      expect.objectContaining({
+        url: "/api/v1/library/lib-video-1/hls-upload",
+        path: "content://media/external/video/media/7",
+        fileKey: "file",
+        progress: true,
+        headers: { "X-Guest-Token": "guest-token" },
+      }),
+    );
+  });
+
+  it("prepares backend-stored HLS directly and opens a private playback URL", async () => {
+    getGuestToken.mockReturnValue("guest-token");
+    const fetchMock = vi
+      .fn()
+      .mockResolvedValueOnce(
+        new Response(
+          JSON.stringify({
+            id: "job-hls",
+            extension: "m3u8",
+            kind: "video",
+            qualityLabel: "Adaptive HLS",
+            status: "queued",
+            request: { selection: { operation: "hls-streaming" } },
+          }),
+          { status: 200, headers: { "Content-Type": "application/json" } },
+        ),
+      )
+      .mockResolvedValueOnce(
+        new Response(
+          JSON.stringify({ ticket: "private-ticket", title: "Test video" }),
+          { status: 200, headers: { "Content-Type": "application/json" } },
+        ),
+      );
+    vi.stubGlobal("fetch", fetchMock);
+    const library = createHttpServices().library;
+
+    await library.prepareHls(
+      {
+        id: "lib-video-1",
+        filename: "video.mp4",
+        filePath: "/managed/video.mp4",
+      },
+      vi.fn(),
+    );
+    const source = await library.getHlsPlaybackSource("lib-video-1");
+
+    expect(fetchMock).toHaveBeenNthCalledWith(
+      1,
+      "/api/v1/library/lib-video-1/hls",
+      expect.objectContaining({ method: "POST" }),
+    );
+    expect(source).toEqual({
+      url: "/api/v1/hls/private-ticket/master.m3u8",
+      title: "Test video",
+      element: "video",
+      isHls: true,
+    });
   });
 
   it("offers sign-in when a guest link is not supported", async () => {
@@ -525,6 +837,23 @@ describe("HTTP service authentication", () => {
     expect(fetchMock).toHaveBeenCalledWith(
       "/api/v1/media/analyze",
       expect.any(Object),
+    );
+  });
+
+  it("uses the deployed API by default in production builds", async () => {
+    vi.stubEnv("DEV", false);
+    const fetchMock = vi
+      .fn()
+      .mockResolvedValue(new Response(null, { status: 200 }));
+    vi.stubGlobal("fetch", fetchMock);
+
+    await expect(
+      createHttpServices().connectivity.checkBackend(),
+    ).resolves.toBe(true);
+
+    expect(fetchMock).toHaveBeenCalledWith(
+      "https://astrid-downloader.ethiodeploy.app/api/v1/health",
+      expect.objectContaining({ cache: "no-store" }),
     );
   });
 

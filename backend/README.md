@@ -65,8 +65,8 @@ account or guest identity. Relative destinations (including the default
 `~/Downloads/MediaDock`) are treated as folders inside that managed root; absolute
 destinations must also be inside it. Set `STORAGE_QUOTA_BYTES` to a positive byte count
 to enforce a per-user library quota, or leave it at `0` for no configured quota. The
-overview API reports library usage, remaining quota, and free space on the storage
-volume.
+overview API reports managed library and HLS-cache usage, remaining quota, and
+free space on the storage volume.
 
 ## Background downloads
 
@@ -82,10 +82,22 @@ and `DOWNLOAD_RETRY_BACKOFF_SECONDS` sets the exponential backoff base (default 
 ## yt-dlp updates
 
 The backend uses the pinned `yt-dlp[default]` version in `requirements.txt`. Dependabot
-checks weekly and opens an update pull request for yt-dlp only. Backend tests, including
-extractor checks for Facebook, Instagram, and Pinterest, run on the pull request; review
-and merge it only after they pass. The running backend does not install package updates
-on its own.
+checks weekly and opens update pull requests for yt-dlp; it also tracks the backend
+Docker base image. Backend tests, including extractor checks for Facebook, Instagram,
+and Pinterest, run on the pull request; review and merge it only after they pass.
+The weekly backend media dependency workflow checks Debian's current FFmpeg package,
+pins a changed version in `ffmpeg-version.txt`, runs backend tests and builds the Docker
+image, then opens a review-required pull request. It does not merge or deploy updates.
+The updater workflow must be present on the repository's default branch for its weekly
+schedule to run; it targets `version/android-apk-supabase`. Enable the repository
+setting that allows GitHub Actions to create pull requests.
+
+The app's backend indicator polls the health endpoint. If the backend becomes
+unreachable while the device is online, the app reports that an update may be underway;
+when the backend responds again, it announces recovery. This is reachability-based, not
+an EtioDeploy deployment event, so an unrelated outage can produce the same notice.
+Exact deployment progress requires an EtioDeploy status webhook or equivalent, which
+is not currently configured in this repository.
 
 ## Production deployment and operations
 
