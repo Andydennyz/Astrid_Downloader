@@ -100,10 +100,14 @@ function getActiveApiBase(primaryBase: string, failoverBase: string | null) {
   }
 }
 
-function activateFailover() {
+function rememberApiBase(apiBase: string, primaryBase: string) {
   if (typeof window === "undefined") return;
   try {
-    window.sessionStorage.setItem(FAILOVER_STORAGE_KEY, "snapdeploy");
+    if (apiBase === primaryBase) {
+      window.sessionStorage.removeItem(FAILOVER_STORAGE_KEY);
+    } else {
+      window.sessionStorage.setItem(FAILOVER_STORAGE_KEY, "snapdeploy");
+    }
   } catch {
     return;
   }
@@ -135,41 +139,41 @@ async function request<T>(path: string, init: RequestInit = {}): Promise<T> {
   const primaryBase = toApiBaseUrl();
   const failoverBase = getFailoverBase(primaryBase);
   const activeBase = getActiveApiBase(primaryBase, failoverBase);
+  const retryBase = failoverBase
+    ? activeBase === primaryBase
+      ? failoverBase
+      : primaryBase
+    : null;
   const requestUrl = urlFor(path, activeBase);
   const requestInit = { ...init, headers };
   let response: Response;
   try {
     response = await fetch(requestUrl, requestInit);
   } catch (error) {
-    if (error instanceof TypeError) {
-      if (failoverBase && activeBase !== failoverBase) {
-        activateFailover();
-        try {
-          response = await fetch(urlFor(path, failoverBase), requestInit);
-        } catch (failoverError) {
-          if (failoverError instanceof TypeError) {
-            throw new ServiceError(
-              "UNAVAILABLE",
-              ALL_BACKENDS_UNAVAILABLE_MESSAGE,
-            );
-          }
-          throw failoverError;
-        }
-      } else {
-        throw new ServiceError(
-          "NETWORK",
-          `Cannot reach the backend at ${requestUrl}. Check that the backend server is running, then try again.`,
-        );
-      }
-    } else {
-      throw error;
+    if (!(error instanceof TypeError)) throw error;
+    if (!retryBase) {
+      throw new ServiceError(
+        "NETWORK",
+        `Cannot reach the backend at ${requestUrl}. Check that the backend server is running, then try again.`,
+      );
     }
+    try {
+      response = await fetch(urlFor(path, retryBase), requestInit);
+    } catch (retryError) {
+      if (retryError instanceof TypeError) {
+        throw new ServiceError("UNAVAILABLE", ALL_BACKENDS_UNAVAILABLE_MESSAGE);
+      }
+      throw retryError;
+    }
+    if (!response.ok && response.status >= 500) {
+      throw new ServiceError("UNAVAILABLE", ALL_BACKENDS_UNAVAILABLE_MESSAGE);
+    }
+    rememberApiBase(retryBase, primaryBase);
   }
 
-  if (!response.ok && response.status >= 500 && failoverBase && activeBase !== failoverBase) {
-    activateFailover();
+  if (!response.ok && response.status >= 500 && retryBase) {
     try {
-      response = await fetch(urlFor(path, failoverBase), requestInit);
+      response = await fetch(urlFor(path, retryBase), requestInit);
       if (!response.ok && response.status >= 500) {
         throw new ServiceError(
           "UNAVAILABLE",
@@ -182,6 +186,7 @@ async function request<T>(path: string, init: RequestInit = {}): Promise<T> {
       }
       throw error;
     }
+    rememberApiBase(retryBase, primaryBase);
   }
 
   if (!response.ok) {

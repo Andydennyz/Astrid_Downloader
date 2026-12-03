@@ -235,6 +235,73 @@ describe("HTTP service authentication", () => {
     );
   });
 
+  it("fails back to EthiopiaDeploy when the selected SnapDeploy backend is unreachable", async () => {
+    vi.stubEnv("DEV", false);
+    vi.stubEnv("VITE_BACKEND_PROVIDER", "");
+    window.sessionStorage.setItem("astrid-api-backend", "snapdeploy");
+    getSupabaseSession.mockResolvedValue(null);
+    const fetchMock = vi
+      .fn()
+      .mockRejectedValueOnce(new TypeError("SnapDeploy container is asleep"))
+      .mockResolvedValueOnce(
+        new Response(JSON.stringify({ id: "media-1" }), {
+          status: 200,
+          headers: { "Content-Type": "application/json" },
+        }),
+      );
+    vi.stubGlobal("fetch", fetchMock);
+
+    await createHttpServices().media.analyze("https://example.com/media");
+
+    expect(fetchMock).toHaveBeenNthCalledWith(
+      1,
+      "https://astrid-downloader-10dca.containers.snapdeploy.app/api/v1/media/analyze",
+      expect.any(Object),
+    );
+    expect(fetchMock).toHaveBeenNthCalledWith(
+      2,
+      "https://astrid-downloader.ethiodeploy.app/api/v1/media/analyze",
+      expect.any(Object),
+    );
+    expect(window.sessionStorage.getItem("astrid-api-backend")).toBeNull();
+  });
+
+  it("fails back to EthiopiaDeploy when the selected SnapDeploy backend returns a server error", async () => {
+    vi.stubEnv("DEV", false);
+    vi.stubEnv("VITE_BACKEND_PROVIDER", "");
+    window.sessionStorage.setItem("astrid-api-backend", "snapdeploy");
+    getSupabaseSession.mockResolvedValue(null);
+    const fetchMock = vi
+      .fn()
+      .mockResolvedValueOnce(
+        new Response(JSON.stringify({ detail: "SnapDeploy unavailable." }), {
+          status: 503,
+          headers: { "Content-Type": "application/json" },
+        }),
+      )
+      .mockResolvedValueOnce(
+        new Response(JSON.stringify({ id: "media-1" }), {
+          status: 200,
+          headers: { "Content-Type": "application/json" },
+        }),
+      );
+    vi.stubGlobal("fetch", fetchMock);
+
+    await createHttpServices().media.analyze("https://example.com/media");
+
+    expect(fetchMock).toHaveBeenNthCalledWith(
+      1,
+      "https://astrid-downloader-10dca.containers.snapdeploy.app/api/v1/media/analyze",
+      expect.any(Object),
+    );
+    expect(fetchMock).toHaveBeenNthCalledWith(
+      2,
+      "https://astrid-downloader.ethiodeploy.app/api/v1/media/analyze",
+      expect.any(Object),
+    );
+    expect(window.sessionStorage.getItem("astrid-api-backend")).toBeNull();
+  });
+
   it("fails over when EthiopiaDeploy returns a server error", async () => {
     vi.stubEnv("DEV", false);
     vi.stubEnv("VITE_BACKEND_PROVIDER", "");
