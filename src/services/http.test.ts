@@ -35,6 +35,7 @@ describe("HTTP service authentication", () => {
     vi.unstubAllEnvs();
     vi.restoreAllMocks();
     vi.resetAllMocks();
+    window.sessionStorage.clear();
   });
 
   it.each([
@@ -169,6 +170,146 @@ describe("HTTP service authentication", () => {
 
     expect(fetchMock).toHaveBeenCalledWith(
       "/api/v1/media/analyze",
+      expect.any(Object),
+    );
+  });
+
+  it("fails over to SnapDeploy after the EthiopiaDeploy primary is unreachable", async () => {
+    vi.stubEnv("DEV", false);
+    vi.stubEnv("VITE_BACKEND_PROVIDER", "");
+    getSupabaseSession.mockResolvedValue(null);
+    const fetchMock = vi
+      .fn()
+      .mockRejectedValueOnce(new TypeError("Failed to fetch"))
+      .mockImplementation(() =>
+        Promise.resolve(
+          new Response(JSON.stringify({ id: "media-1" }), {
+          status: 200,
+          headers: { "Content-Type": "application/json" },
+          }),
+        ),
+      );
+    vi.stubGlobal("fetch", fetchMock);
+
+    await createHttpServices().media.analyze("https://example.com/media");
+
+    expect(fetchMock).toHaveBeenNthCalledWith(
+      1,
+      "https://astrid-downloader.ethiodeploy.app/api/v1/media/analyze",
+      expect.any(Object),
+    );
+    expect(fetchMock).toHaveBeenNthCalledWith(
+      2,
+      "https://astrid-downloader-10dca.containers.snapdeploy.app/api/v1/media/analyze",
+      expect.any(Object),
+    );
+    expect(window.sessionStorage.getItem("astrid-api-backend")).toBe("snapdeploy");
+  });
+
+  it("keeps using SnapDeploy for later requests in the same tab after failover", async () => {
+    vi.stubEnv("DEV", false);
+    vi.stubEnv("VITE_BACKEND_PROVIDER", "");
+    getSupabaseSession.mockResolvedValue(null);
+    const fetchMock = vi
+      .fn()
+      .mockRejectedValueOnce(new TypeError("Failed to fetch"))
+      .mockImplementation(() =>
+        Promise.resolve(
+          new Response(JSON.stringify({ id: "media-1" }), {
+            status: 200,
+            headers: { "Content-Type": "application/json" },
+          }),
+        ),
+      );
+    vi.stubGlobal("fetch", fetchMock);
+    const services = createHttpServices();
+
+    await services.media.analyze("https://example.com/media");
+    await services.media.analyze("https://example.com/media");
+
+    expect(fetchMock).toHaveBeenCalledTimes(3);
+    expect(fetchMock).toHaveBeenNthCalledWith(
+      3,
+      "https://astrid-downloader-10dca.containers.snapdeploy.app/api/v1/media/analyze",
+      expect.any(Object),
+    );
+  });
+
+  it("fails over when EthiopiaDeploy returns a server error", async () => {
+    vi.stubEnv("DEV", false);
+    vi.stubEnv("VITE_BACKEND_PROVIDER", "");
+    getSupabaseSession.mockResolvedValue(null);
+    const fetchMock = vi
+      .fn()
+      .mockResolvedValueOnce(
+        new Response(JSON.stringify({ detail: "Temporarily unavailable." }), {
+          status: 503,
+          headers: { "Content-Type": "application/json" },
+        }),
+      )
+      .mockResolvedValue(
+        new Response(JSON.stringify({ id: "media-1" }), {
+          status: 200,
+          headers: { "Content-Type": "application/json" },
+        }),
+      );
+    vi.stubGlobal("fetch", fetchMock);
+
+    await createHttpServices().media.analyze("https://example.com/media");
+
+    expect(fetchMock).toHaveBeenNthCalledWith(
+      1,
+      "https://astrid-downloader.ethiodeploy.app/api/v1/media/analyze",
+      expect.any(Object),
+    );
+    expect(fetchMock).toHaveBeenNthCalledWith(
+      2,
+      "https://astrid-downloader-10dca.containers.snapdeploy.app/api/v1/media/analyze",
+      expect.any(Object),
+    );
+  });
+
+  it("does not fail over for client errors", async () => {
+    vi.stubEnv("DEV", false);
+    vi.stubEnv("VITE_BACKEND_PROVIDER", "");
+    getSupabaseSession.mockResolvedValue(null);
+    const fetchMock = vi.fn().mockResolvedValue(
+      new Response(JSON.stringify({ detail: "Invalid request." }), {
+        status: 400,
+        headers: { "Content-Type": "application/json" },
+      }),
+    );
+    vi.stubGlobal("fetch", fetchMock);
+
+    await expect(
+      createHttpServices().media.analyze("https://example.com/media"),
+    ).rejects.toMatchObject({ code: "NETWORK", message: "Invalid request." });
+    expect(fetchMock).toHaveBeenCalledOnce();
+    expect(fetchMock).toHaveBeenCalledWith(
+      "https://astrid-downloader.ethiodeploy.app/api/v1/media/analyze",
+      expect.any(Object),
+    );
+  });
+
+  it("can disable failover to restore the original primary-only routing", async () => {
+    vi.stubEnv("DEV", false);
+    vi.stubEnv("VITE_BACKEND_PROVIDER", "");
+    vi.stubEnv("VITE_API_FAILOVER_ENABLED", "false");
+    getSupabaseSession.mockResolvedValue(null);
+    const fetchMock = vi.fn().mockResolvedValue(
+      new Response(JSON.stringify({ detail: "Unavailable." }), {
+        status: 503,
+        headers: { "Content-Type": "application/json" },
+      }),
+    );
+    vi.stubGlobal("fetch", fetchMock);
+
+    await expect(
+      createHttpServices().media.analyze("https://example.com/media"),
+    ).rejects.toMatchObject({ code: "UNAVAILABLE" });
+    expect(fetchMock).toHaveBeenCalledOnce();
+    expect(fetchMock).toHaveBeenCalledWith(
+      "https://astrid-downloader.ethiodeploy.app/api/v1/media/analyze",
       expect.any(Object),
     );
   });

@@ -36,6 +36,13 @@ Supabase sign-in, set `VITE_SUPABASE_URL` and `VITE_SUPABASE_PUBLISHABLE_KEY` (o
 public browser configuration; never put a Supabase service-role key or other
 server secret in the root `.env`.
 
+In production, EthiopiaDeploy remains the primary API and SnapDeploy is used as
+a failover after a network failure or HTTP 5xx response. The selected backend is
+kept for the current browser tab so follow-up requests stay on the same server.
+To roll back to the original primary-only behavior, set
+`VITE_API_FAILOVER_ENABLED=false` in the frontend build environment and rebuild
+the frontend. This does not change or redeploy either backend.
+
 Start the app:
 
 ```powershell

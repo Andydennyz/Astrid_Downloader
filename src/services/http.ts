@@ -33,7 +33,10 @@ import type {
 
 const DEFAULT_API_BASE = "/api/v1";
 const PRODUCTION_API_BASE = "https://astrid-downloader.ethiodeploy.app/api/v1";
+const SNAPDEPLOY_API_BASE =
+  "https://astrid-downloader-10dca.containers.snapdeploy.app/api/v1";
 const FLY_API_BASE = "https://astrid-downloader-api.fly.dev/api/v1";
+const FAILOVER_STORAGE_KEY = "astrid-api-backend";
 const PLATFORM_HOSTS: ReadonlyArray<{
   platform: Platform;
   hosts: readonly string[];
@@ -76,8 +79,39 @@ function toApiBaseUrl() {
   return PRODUCTION_API_BASE;
 }
 
-function urlFor(path: string) {
-  const base = toApiBaseUrl().replace(/\/+$/, "");
+function getFailoverBase(primaryBase: string) {
+  const enabled =
+    import.meta.env.VITE_API_FAILOVER_ENABLED?.toLowerCase() !== "false";
+  return enabled && !import.meta.env.DEV && primaryBase === PRODUCTION_API_BASE
+    ? SNAPDEPLOY_API_BASE
+    : null;
+}
+
+function getActiveApiBase(primaryBase: string, failoverBase: string | null) {
+  if (!failoverBase || typeof window === "undefined") return primaryBase;
+  try {
+    return window.sessionStorage.getItem(FAILOVER_STORAGE_KEY) === "snapdeploy"
+      ? failoverBase
+      : primaryBase;
+  } catch {
+    return primaryBase;
+  }
+}
+
+function activateFailover() {
+  if (typeof window === "undefined") return;
+  try {
+    window.sessionStorage.setItem(FAILOVER_STORAGE_KEY, "snapdeploy");
+  } catch {
+    return;
+  }
+}
+
+function urlFor(path: string, apiBase?: string) {
+  const primaryBase = toApiBaseUrl();
+  const activeBase =
+    apiBase ?? getActiveApiBase(primaryBase, getFailoverBase(primaryBase));
+  const base = activeBase.replace(/\/+$/, "");
   const clean = path.replace(/^\/+/, "");
   return `${base}/${clean}`;
 }
@@ -96,20 +130,47 @@ async function request<T>(path: string, init: RequestInit = {}): Promise<T> {
     ...(await authHeaders()),
     ...(init.headers ?? {}),
   };
+  const primaryBase = toApiBaseUrl();
+  const failoverBase = getFailoverBase(primaryBase);
+  const activeBase = getActiveApiBase(primaryBase, failoverBase);
+  const requestUrl = urlFor(path, activeBase);
+  const requestInit = { ...init, headers };
   let response: Response;
   try {
-    response = await fetch(urlFor(path), {
-      ...init,
-      headers,
-    });
+    response = await fetch(requestUrl, requestInit);
   } catch (error) {
     if (error instanceof TypeError) {
-      throw new ServiceError(
-        "NETWORK",
-        `Cannot reach the backend at ${urlFor(path)}. Check that the backend server is running, then try again.`,
-      );
+      if (failoverBase && activeBase !== failoverBase) {
+        activateFailover();
+        try {
+          response = await fetch(urlFor(path, failoverBase), requestInit);
+        } catch (failoverError) {
+          if (failoverError instanceof TypeError) {
+            throw new ServiceError(
+              "NETWORK",
+              `Cannot reach either backend. The primary server and SnapDeploy failover are unavailable.`,
+            );
+          }
+          throw failoverError;
+        }
+      } else {
+        throw new ServiceError(
+          "NETWORK",
+          `Cannot reach the backend at ${requestUrl}. Check that the backend server is running, then try again.`,
+        );
+      }
+    } else {
+      throw error;
     }
-    throw error;
+  }
+
+  if (!response.ok && response.status >= 500 && failoverBase && activeBase !== failoverBase) {
+    activateFailover();
+    try {
+      response = await fetch(urlFor(path, failoverBase), requestInit);
+    } catch (error) {
+      if (!(error instanceof TypeError)) throw error;
+    }
   }
 
   if (!response.ok) {
