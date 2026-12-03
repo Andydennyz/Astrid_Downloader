@@ -37,6 +37,8 @@ const SNAPDEPLOY_API_BASE =
   "https://astrid-downloader-10dca.containers.snapdeploy.app/api/v1";
 const FLY_API_BASE = "https://astrid-downloader-api.fly.dev/api/v1";
 const FAILOVER_STORAGE_KEY = "astrid-api-backend";
+const ALL_BACKENDS_UNAVAILABLE_MESSAGE =
+  "Both backend servers are currently unavailable. Your request could not be completed. Please try again shortly.";
 const PLATFORM_HOSTS: ReadonlyArray<{
   platform: Platform;
   hosts: readonly string[];
@@ -147,8 +149,8 @@ async function request<T>(path: string, init: RequestInit = {}): Promise<T> {
         } catch (failoverError) {
           if (failoverError instanceof TypeError) {
             throw new ServiceError(
-              "NETWORK",
-              `Cannot reach either backend. The primary server and SnapDeploy failover are unavailable.`,
+              "UNAVAILABLE",
+              ALL_BACKENDS_UNAVAILABLE_MESSAGE,
             );
           }
           throw failoverError;
@@ -168,8 +170,17 @@ async function request<T>(path: string, init: RequestInit = {}): Promise<T> {
     activateFailover();
     try {
       response = await fetch(urlFor(path, failoverBase), requestInit);
+      if (!response.ok && response.status >= 500) {
+        throw new ServiceError(
+          "UNAVAILABLE",
+          ALL_BACKENDS_UNAVAILABLE_MESSAGE,
+        );
+      }
     } catch (error) {
-      if (!(error instanceof TypeError)) throw error;
+      if (error instanceof TypeError) {
+        throw new ServiceError("UNAVAILABLE", ALL_BACKENDS_UNAVAILABLE_MESSAGE);
+      }
+      throw error;
     }
   }
 

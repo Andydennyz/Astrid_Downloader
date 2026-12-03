@@ -269,6 +269,55 @@ describe("HTTP service authentication", () => {
     );
   });
 
+  it("reports both servers unavailable when the primary and fallback return server errors", async () => {
+    vi.stubEnv("DEV", false);
+    vi.stubEnv("VITE_BACKEND_PROVIDER", "");
+    getSupabaseSession.mockResolvedValue(null);
+    const fetchMock = vi
+      .fn()
+      .mockResolvedValueOnce(
+        new Response(JSON.stringify({ detail: "Primary unavailable." }), {
+          status: 503,
+          headers: { "Content-Type": "application/json" },
+        }),
+      )
+      .mockResolvedValueOnce(
+        new Response(JSON.stringify({ detail: "Fallback unavailable." }), {
+          status: 503,
+          headers: { "Content-Type": "application/json" },
+        }),
+      );
+    vi.stubGlobal("fetch", fetchMock);
+
+    await expect(
+      createHttpServices().media.analyze("https://example.com/media"),
+    ).rejects.toMatchObject({
+      code: "UNAVAILABLE",
+      message: expect.stringContaining("Both backend servers are currently unavailable."),
+    });
+    expect(fetchMock).toHaveBeenCalledTimes(2);
+  });
+
+  it("reports both servers unavailable when neither backend can be reached", async () => {
+    vi.stubEnv("DEV", false);
+    vi.stubEnv("VITE_BACKEND_PROVIDER", "");
+    getSupabaseSession.mockResolvedValue(null);
+    vi.stubGlobal(
+      "fetch",
+      vi
+        .fn()
+        .mockRejectedValueOnce(new TypeError("Primary failed"))
+        .mockRejectedValueOnce(new TypeError("Fallback failed")),
+    );
+
+    await expect(
+      createHttpServices().media.analyze("https://example.com/media"),
+    ).rejects.toMatchObject({
+      code: "UNAVAILABLE",
+      message: expect.stringContaining("Both backend servers are currently unavailable."),
+    });
+  });
+
   it("does not fail over for client errors", async () => {
     vi.stubEnv("DEV", false);
     vi.stubEnv("VITE_BACKEND_PROVIDER", "");
