@@ -9,7 +9,7 @@ python-dotenv==1.1.0
 pydantic==2.10.6
 pydantic-settings==2.6.1
 httpx==0.28.1
-PyJWT[crypto]==2.10.1
+PyJWT[crypto]==2.14.0
 python-multipart==0.0.9
 yt-dlp[default]==2026.10.26
 aiosqlite==0.20.0
