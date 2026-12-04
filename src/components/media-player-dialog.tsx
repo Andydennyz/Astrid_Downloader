@@ -9,7 +9,8 @@ import { createPortal } from "react-dom";
 import { toast } from "sonner";
 import { errorMessage } from "@/services/errors.ts";
 import { registerAndroidBackHandler } from "@/lib/back-navigation.ts";
-import { getServices, type MediaQueueItem } from "@/services/index.ts";
+import type { MediaQueueItem } from "@/services/index.ts";
+import { openLibraryMedia } from "@/services/library-playback.ts";
 import MediaPlayer from "@/components/media-player.tsx";
 import { Button } from "@/components/ui/button.tsx";
 import { usePlaybackPreferences } from "@/hooks/use-playback-preferences.ts";
@@ -151,11 +152,7 @@ function MediaPlayerDialogContent({
     try {
       const next = resolveQueueItem
         ? await resolveQueueItem(item)
-        : await getServices().fileSystem.openFile(
-            item.id,
-            item.filename,
-            item.filePath || undefined,
-          );
+        : await openLibraryMedia(item);
       if (!next) {
         if (requestId !== queueRequestId.current) return;
         toast.error(`Could not open "${item.title}".`);

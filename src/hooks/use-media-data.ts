@@ -3,6 +3,10 @@ import { useQuery, useQueryClient } from "@tanstack/react-query";
 import { toast } from "sonner";
 import { errorMessage } from "@/services/errors.ts";
 import { getServices, type HistoryEntry, type LibraryItem, type LibraryQuery } from "@/services/index.ts";
+import {
+  openLibraryMedia,
+  type LibraryPlaybackItem,
+} from "@/services/library-playback.ts";
 
 /**
  * Read hooks over the service layer. Data loads in the browser (the mock
@@ -59,9 +63,21 @@ export function useFileActions() {
   const { fileSystem } = getServices();
   const queryClient = useQueryClient();
   return {
-    open: async (itemId: string, filename: string, serverPath?: string) => {
+    open: async (
+      itemId: string,
+      filename: string,
+      serverPath?: string,
+      fallback?: Pick<LibraryPlaybackItem, "kind" | "sourceUrl">,
+    ) => {
       try {
-        return await fileSystem.openFile(itemId, filename, serverPath);
+        return fallback
+          ? await openLibraryMedia({
+              id: itemId,
+              filename,
+              filePath: serverPath,
+              ...fallback,
+            })
+          : await fileSystem.openFile(itemId, filename, serverPath);
       } catch (error) {
         toast.error(errorMessage(error, "Could not open the media file."));
         return null;

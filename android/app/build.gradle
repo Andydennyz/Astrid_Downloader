@@ -16,7 +16,7 @@ if (appVersionCode == null || !(appVersionCode ==~ /\d+/) ||
 }
 
 android {
-    namespace = "com.mediadock.app"4
+    namespace = "com.mediadock.app"
     compileSdk = rootProject.ext.compileSdkVersion
     defaultConfig {
         applicationId "com.mediadock.app"

@@ -2,6 +2,7 @@ package com.mediadock.app
 
 import android.content.ContentResolver
 import android.content.Context
+import android.net.Uri
 import android.net.nsd.NsdManager
 import android.net.nsd.NsdServiceInfo
 import android.os.Build
@@ -426,8 +427,7 @@ internal class MediaDockTransferEngine private constructor(context: Context) {
                 }
                 finishTransfer(id, target.name, "sent", files.map { it.name }, verifiedTotal, "completed")
             } catch (error: Exception) {
-                val cancelled =
-                    cancelledTransfers.remove(id) || socketHolder[0]?.isClosed == true
+                val cancelled = cancelledTransfers.remove(id)
                 val status = if (cancelled) "cancelled" else "failed"
                 finishTransfer(
                     id,
@@ -695,18 +695,8 @@ internal class MediaDockTransferEngine private constructor(context: Context) {
                 )
                 return
             }
-            writeJson(socket.outputStream, response(true))
-            emitTransfer(
-                "transfer-update",
-                incomingId,
-                "received",
-                senderName,
-                manifests.map { it.name },
-                totalBytes,
-                0,
-                "transferring"
-            )
-            receiveFiles(socket, incoming)
+            val preparedFiles = prepareReceiveFiles(socket, incoming)
+            receiveFiles(socket, incoming, preparedFiles)
         } catch (error: Exception) {
             if (pending == null) {
                 try {
@@ -727,7 +717,7 @@ internal class MediaDockTransferEngine private constructor(context: Context) {
                         "received",
                         it.files.map { file -> file.name },
                         it.totalBytes,
-                        if (socket.isClosed) "cancelled" else "failed",
+                        if (cancelledTransfers.remove(id)) "cancelled" else "failed",
                         error.message ?: "The transfer failed."
                     )
                 }
@@ -746,74 +736,137 @@ internal class MediaDockTransferEngine private constructor(context: Context) {
         }
     }
 
-    private fun receiveFiles(socket: SSLSocket, request: IncomingRequest) {
-        val treeUri = preferences.getString(KEY_RECEIVE_TREE_URI, null)
-            ?.let(android.net.Uri::parse)
-            ?: throw TransferException("Choose a destination folder before accepting files.")
-        var received = 0L
-        val total = request.totalBytes
-        val input = socket.inputStream
-        request.files.forEach { file ->
-            val temporaryName = ".${file.name}.${request.id.take(8)}.part"
+    private fun prepareReceiveFiles(
+        socket: SSLSocket,
+        request: IncomingRequest
+    ): PreparedReceiveFiles {
+        val preparedFiles = mutableListOf<PreparedReceiveFile>()
+        try {
+            val treeUri = preferences.getString(KEY_RECEIVE_TREE_URI, null)
+                ?.let(Uri::parse)
+                ?: throw TransferException("Choose a destination folder before accepting files.")
             val parent = DocumentsContract.buildDocumentUriUsingTree(
                 treeUri,
                 DocumentsContract.getTreeDocumentId(treeUri)
             )
-            val temporaryUri = DocumentsContract.createDocument(
-                resolver,
-                parent,
-                file.mimeType,
-                temporaryName
-            ) ?: throw TransferException("The destination folder could not create a temporary file.")
-            try {
-                val digest = MessageDigest.getInstance("SHA-256")
-                resolver.openOutputStream(temporaryUri, "w")?.use { output ->
-                    copyAndDigest(
-                        input,
-                        output,
-                        file.sizeBytes,
-                        received,
-                        total,
-                        digest
-                    ) { current ->
-                        emitTransfer(
-                            "transfer-update",
-                            request.id,
-                            "received",
-                            request.senderName,
-                            request.files.map { it.name },
-                            total,
-                            current,
-                            "transferring"
-                        )
-                    }
-                } ?: throw TransferException("The destination file could not be opened.")
-                val actualHash = digest.digest().toHex()
-                if (!MessageDigest.isEqual(
-                        file.sha256.toByteArray(Charsets.UTF_8),
-                        actualHash.toByteArray(Charsets.UTF_8)
+            request.files.forEach { file ->
+                val temporaryName = ".${file.name}.${request.id.take(8)}.part"
+                val temporaryUri = DocumentsContract.createDocument(
+                    resolver,
+                    parent,
+                    file.mimeType,
+                    temporaryName
+                ) ?: throw TransferException(
+                    "The destination folder could not create a temporary file for ${file.name}."
+                )
+                preparedFiles.add(PreparedReceiveFile(file, temporaryUri))
+                resolver.openOutputStream(temporaryUri, "w")?.use { }
+                    ?: throw TransferException(
+                        "The destination folder could not open a temporary file for ${file.name}."
                     )
-                ) {
-                    throw TransferException("${file.name} failed its SHA-256 integrity check.")
-                }
-                val finalName = uniqueName(treeUri, file.name)
-                val renamed = DocumentsContract.renameDocument(resolver, temporaryUri, finalName)
-                    ?: throw TransferException("${file.name} could not be saved in the selected folder.")
-                val verified = JSONObject()
-                    .put("verified", true)
-                    .put("name", finalName)
-                writeJson(socket.outputStream, verified)
-                received += file.sizeBytes
-                emit("file-received", "name" to finalName, "uri" to renamed.toString())
-            } catch (error: Exception) {
+            }
+            return PreparedReceiveFiles(treeUri, preparedFiles)
+        } catch (error: Exception) {
+            preparedFiles.forEach { prepared ->
                 try {
-                    DocumentsContract.deleteDocument(resolver, temporaryUri)
+                    DocumentsContract.deleteDocument(resolver, prepared.temporaryUri)
                 } catch (_: Exception) {
                     Unit
                 }
-                writeJson(socket.outputStream, response(false, error.message ?: "The file could not be saved."))
-                throw error
             }
+            try {
+                writeJson(
+                    socket.outputStream,
+                    response(false, error.message ?: "The destination folder is not writable.")
+                )
+            } catch (_: Exception) {
+                Unit
+            }
+            throw error
+        }
+    }
+
+    private fun receiveFiles(
+        socket: SSLSocket,
+        request: IncomingRequest,
+        prepared: PreparedReceiveFiles
+    ) {
+        var received = 0L
+        val total = request.totalBytes
+        val input = socket.inputStream
+        try {
+            writeJson(socket.outputStream, response(true))
+            emitTransfer(
+                "transfer-update",
+                request.id,
+                "received",
+                request.senderName,
+                request.files.map { it.name },
+                total,
+                0,
+                "transferring"
+            )
+            prepared.files.forEach { preparedFile ->
+                val file = preparedFile.file
+                val temporaryUri = preparedFile.temporaryUri
+                try {
+                    val digest = MessageDigest.getInstance("SHA-256")
+                    resolver.openOutputStream(temporaryUri, "w")?.use { output ->
+                        copyAndDigest(
+                            input,
+                            output,
+                            file.sizeBytes,
+                            received,
+                            total,
+                            digest
+                        ) { current ->
+                            emitTransfer(
+                                "transfer-update",
+                                request.id,
+                                "received",
+                                request.senderName,
+                                request.files.map { it.name },
+                                total,
+                                current,
+                                "transferring"
+                            )
+                        }
+                    } ?: throw TransferException("The destination file could not be opened.")
+                    val actualHash = digest.digest().toHex()
+                    if (!MessageDigest.isEqual(
+                            file.sha256.toByteArray(Charsets.UTF_8),
+                            actualHash.toByteArray(Charsets.UTF_8)
+                        )
+                    ) {
+                        throw TransferException("${file.name} failed its SHA-256 integrity check.")
+                    }
+                    val finalName = uniqueName(prepared.treeUri, file.name)
+                    val renamed = DocumentsContract.renameDocument(resolver, temporaryUri, finalName)
+                        ?: throw TransferException("${file.name} could not be saved in the selected folder.")
+                    val verified = JSONObject()
+                        .put("verified", true)
+                        .put("name", finalName)
+                    writeJson(socket.outputStream, verified)
+                    received += file.sizeBytes
+                    emit("file-received", "name" to finalName, "uri" to renamed.toString())
+                } catch (error: Exception) {
+                    try {
+                        writeJson(socket.outputStream, response(false, error.message ?: "The file could not be saved."))
+                    } catch (_: Exception) {
+                        Unit
+                    }
+                    throw error
+                }
+            }
+        } catch (error: Exception) {
+            prepared.files.forEach { preparedFile ->
+                try {
+                    DocumentsContract.deleteDocument(resolver, preparedFile.temporaryUri)
+                } catch (_: Exception) {
+                    Unit
+                }
+            }
+            throw error
         }
         finishTransfer(
             request.id,
@@ -1299,6 +1352,16 @@ internal class MediaDockTransferEngine private constructor(context: Context) {
         val sizeBytes: Long,
         val sha256: String,
         val uri: android.net.Uri?
+    )
+
+    private data class PreparedReceiveFile(
+        val file: TransferFile,
+        val temporaryUri: Uri
+    )
+
+    private data class PreparedReceiveFiles(
+        val treeUri: Uri,
+        val files: List<PreparedReceiveFile>
     )
 
     private data class IncomingRequest(

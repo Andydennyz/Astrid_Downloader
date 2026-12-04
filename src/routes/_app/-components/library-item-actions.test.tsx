@@ -65,7 +65,10 @@ it("opens media when the library card preview target is activated", () => {
   );
 
   fireEvent.click(screen.getByRole("button", { name: `Play ${item.title}` }));
-  expect(open).toHaveBeenCalledWith(item.id, item.filename, item.filePath);
+  expect(open).toHaveBeenCalledWith(item.id, item.filename, item.filePath, {
+    kind: item.kind,
+    sourceUrl: item.sourceUrl,
+  });
 });
 
 describe("library item actions", () => {
@@ -73,7 +76,10 @@ describe("library item actions", () => {
     render(<LibraryItemActions item={item} layout="grid" />);
 
     fireEvent.click(screen.getByRole("button", { name: "Play preview" }));
-    expect(open).toHaveBeenCalledWith(item.id, item.filename, item.filePath);
+    expect(open).toHaveBeenCalledWith(item.id, item.filename, item.filePath, {
+      kind: item.kind,
+      sourceUrl: item.sourceUrl,
+    });
 
     fireEvent.click(screen.getByRole("button", { name: "Download" }));
     expect(download).toHaveBeenCalledWith(item.id, item.filename, undefined);

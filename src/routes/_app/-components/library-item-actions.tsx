@@ -46,7 +46,10 @@ export function LibraryItemPreviewTrigger({
   const { open } = useFileActions();
 
   const play = async () => {
-    const source = await open(item.id, item.filename, item.filePath);
+    const source = await open(item.id, item.filename, item.filePath, {
+      kind: item.kind,
+      sourceUrl: item.sourceUrl,
+    });
     if (source) {
       setPreviewSource({
         ...source,
@@ -157,7 +160,10 @@ export default function LibraryItemActions({
           size="sm"
           className={layout === "grid" ? "min-w-0" : "min-w-0 flex-1"}
           onClick={async () => {
-            const source = await open(item.id, item.filename, item.filePath);
+            const source = await open(item.id, item.filename, item.filePath, {
+              kind: item.kind,
+              sourceUrl: item.sourceUrl,
+            });
             if (source) {
               setPreviewSource({
                 ...source,

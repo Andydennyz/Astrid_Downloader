@@ -1099,6 +1099,25 @@ describe("HTTP service authentication", () => {
     });
   });
 
+  it("reports a missing Android download as a missing local media file", async () => {
+    vi.spyOn(Capacitor, "isNativePlatform").mockReturnValue(true);
+    vi.spyOn(Capacitor, "getPlatform").mockReturnValue("android");
+    getMediaDockRelativePath.mockReturnValue("MediaDock/audio/missing.mp3");
+    getDownloadUri.mockRejectedValue(
+      new Error("The saved MediaDock file was not found."),
+    );
+
+    await expect(
+      createHttpServices().fileSystem.openFile(
+        "library-1",
+        "missing.mp3",
+      ),
+    ).rejects.toMatchObject({
+      code: "NOT_FOUND",
+      message: "This media file is not saved on this device.",
+    });
+  });
+
   it("explains how to restore a missing device media file", async () => {
     readDeviceFile.mockResolvedValue(null);
     const open = vi.spyOn(window, "open");

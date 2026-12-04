@@ -110,6 +110,7 @@ function QuickActions({ entry }: { entry: HistoryEntry }) {
                       playbackId,
                       filename,
                       entry.filePath,
+                      { kind: entry.kind, sourceUrl: entry.sourceUrl },
                     );
                     if (source) {
                       setPlaybackSource({

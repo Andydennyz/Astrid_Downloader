@@ -1178,6 +1178,13 @@ function playbackSource(
   };
 }
 
+function isMissingSavedMediaError(error: unknown) {
+  return (
+    error instanceof Error &&
+    error.message === "The saved MediaDock file was not found."
+  );
+}
+
 function clickDownloadLink(href: string, filename: string) {
   if (typeof document === "undefined") {
     throw new ServiceError(
@@ -1345,17 +1352,28 @@ export function createHttpServices(): AppServices {
           if (!serverPath) {
             if (Capacitor.isNativePlatform()) {
               const isAndroid = Capacitor.getPlatform() === "android";
-              const file = isAndroid
-                ? await getDownloadUri({
-                    relativePath: getMediaDockRelativePath(filename)
-                      .split("/")
-                      .slice(1)
-                      .join("/"),
-                  })
-                : await Filesystem.getUri({
-                    directory: Directory.Documents,
-                    path: getDeviceRelativePath(filename),
-                  });
+              let file: { uri: string };
+              try {
+                file = isAndroid
+                  ? await getDownloadUri({
+                      relativePath: getMediaDockRelativePath(filename)
+                        .split("/")
+                        .slice(1)
+                        .join("/"),
+                    })
+                  : await Filesystem.getUri({
+                      directory: Directory.Documents,
+                      path: getDeviceRelativePath(filename),
+                    });
+              } catch (error) {
+                if (isMissingSavedMediaError(error)) {
+                  throw new ServiceError(
+                    "NOT_FOUND",
+                    "This media file is not saved on this device.",
+                  );
+                }
+                throw error;
+              }
               return playbackSource(
                 Capacitor.convertFileSrc(file.uri),
                 filename,

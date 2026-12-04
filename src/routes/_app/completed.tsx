@@ -100,10 +100,11 @@ function Page() {
   const openMedia = async (
     id: string,
     filename: string,
-    path?: string,
-    sourceUrl?: string,
+    path: string | undefined,
+    sourceUrl: string,
+    kind: "audio" | "video",
   ) => {
-    const source = await open(id, filename, path);
+    const source = await open(id, filename, path, { kind, sourceUrl });
     if (source) setPlaybackSource({ ...source, playbackId: id, sourceUrl });
   };
 
@@ -203,7 +204,13 @@ function Page() {
                 key={item.id}
                 item={item}
                 onOpen={(item) =>
-                  void openMedia(item.id, item.filename, item.filePath, item.sourceUrl)
+                  void openMedia(
+                    item.id,
+                    item.filename,
+                    item.filePath,
+                    item.sourceUrl,
+                    item.kind,
+                  )
                 }
                 onCopy={copyPath}
                 onRemove={(item) => void removeItem(item)}
@@ -218,7 +225,15 @@ function Page() {
                   type="button"
                   aria-label={`${item.kind === "video" ? "Watch" : "Play"} ${item.title}`}
                   className="group/poster relative h-16 w-16 shrink-0 overflow-hidden rounded-xl focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-primary"
-                  onClick={() => void openMedia(item.id, item.filename, item.filePath, item.sourceUrl)}
+                  onClick={() =>
+                    void openMedia(
+                      item.id,
+                      item.filename,
+                      item.filePath,
+                      item.sourceUrl,
+                      item.kind,
+                    )
+                  }
                 >
                   <img
                     src={item.thumbnailUrl}
@@ -255,7 +270,20 @@ function Page() {
                   >
                     <FolderOpen className="size-3.5" />
                   </Button>
-                  <Button type="button" variant="outline" size="sm" onClick={() => void openMedia(item.id, item.filename, item.filePath, item.sourceUrl)}>
+                  <Button
+                    type="button"
+                    variant="outline"
+                    size="sm"
+                    onClick={() =>
+                      void openMedia(
+                        item.id,
+                        item.filename,
+                        item.filePath,
+                        item.sourceUrl,
+                        item.kind,
+                      )
+                    }
+                  >
                     Open
                   </Button>
                   <Button type="button" variant="ghost" size="sm" onClick={() => copyPath(item.filename)}>
