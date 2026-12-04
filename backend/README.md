@@ -63,6 +63,12 @@ to enforce a per-user library quota, or leave it at `0` for no configured quota.
 overview API reports library usage, remaining quota, and free space on the storage
 volume.
 
+The production Docker image includes Alembic and runs `alembic upgrade head` before
+starting the API, so database schema updates are applied before background workers
+query the new schema. The deployment database role must be allowed to create and alter
+the application's tables. For local setup, continue to run the documented Alembic
+upgrade command before starting Uvicorn.
+
 ## Media processing and playback
 
 The API queues uploaded-video transcodes (`POST /api/v1/transcodes`), compression
