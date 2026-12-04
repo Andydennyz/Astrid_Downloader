@@ -168,6 +168,42 @@ ensure the hosting proxy accepts multipart uploads up to
 `MAX_VIDEO_UPLOAD_BYTES` plus multipart overhead. The backend needs temporary
 disk space for both the parsed upload and its managed copy.
 
+## Backend failover proxy
+
+The Nginx edge proxies `/api/` to a primary backend and can route eligible
+failed requests to a standby backend. In the local Compose setup, the default
+primary remains `backend:8000`. To add a standby, set `BACKEND_UPSTREAMS` in
+the root `.env`:
+
+```dotenv
+BACKEND_UPSTREAMS="server backend:8000 max_fails=1 fail_timeout=10s; server 10.0.0.12:8000 backup max_fails=1 fail_timeout=10s;"
+```
+
+Use the standby's private/VPN-reachable address. The `backup` designation
+keeps normal traffic on the primary; Nginx marks an upstream unavailable after
+a failed request and retries connection/time-out and 502/503/504 failures on
+the standby. It does not retry a non-idempotent request after its body has
+already been sent, avoiding duplicate job submissions. Large API uploads are
+accepted up to 5 GiB and may be buffered on the proxy host, so provide enough
+temporary disk space.
+
+The production Android app continues to call
+`https://astrid-downloader.ethiodeploy.app/api/v1`; this configuration does not
+change that URL or `.ethiodeploy/project.json`. To use this proxy for production,
+the existing EthioDeploy hostname must route to the Nginx edge, and
+`BACKEND_UPSTREAMS` must point to the existing backend's **origin/private
+address** plus the standby. Do not use the public EthioDeploy API hostname as
+an upstream once that hostname routes to this proxy, or it will proxy back to
+itself. The origin address and the EthioDeploy routing change must be configured
+in the hosting environment; this repository cannot change those external
+settings.
+
+Both backend nodes need compatible API versions and access to the same
+database and persistent media storage. This proxy provides HTTP request
+failover, not coordinated background-worker failover: download/transcode jobs
+use in-process queues, so a job already queued on a failed node may not resume
+on the standby without additional worker coordination.
+
 ## Android APK build
 
 From the repository root, configure the public frontend values

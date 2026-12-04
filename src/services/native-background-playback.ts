@@ -27,6 +27,8 @@ type PlaybackNotification = {
 type MediaDockBackgroundPlaybackPlugin = {
   updatePlayback(options: PlaybackNotification): Promise<void>;
   stopPlayback(): Promise<void>;
+  getMediaVolume(): Promise<{ volume: number }>;
+  setMediaVolume(options: { volume: number }): Promise<{ volume: number }>;
   addListener(
     eventName: "mediaAction",
     listener: (event: NativeMediaActionEvent) => void,
@@ -43,6 +45,14 @@ export function updateNativePlayback(options: PlaybackNotification) {
 
 export function stopNativePlayback() {
   return NativePlayback.stopPlayback();
+}
+
+export function getNativeMediaVolume() {
+  return NativePlayback.getMediaVolume();
+}
+
+export function setNativeMediaVolume(volume: number) {
+  return NativePlayback.setMediaVolume({ volume });
 }
 
 export function addNativePlaybackListener(

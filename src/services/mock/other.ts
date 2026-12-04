@@ -45,6 +45,12 @@ export function createMockLibraryService(): LibraryService {
         "GIF creation requires the online backend.",
       );
     },
+    async createGifFromDevice() {
+      throw new ServiceError(
+        "UNAVAILABLE",
+        "GIF creation requires the online backend.",
+      );
+    },
     async prepareHls() {
       throw new ServiceError(
         "UNAVAILABLE",

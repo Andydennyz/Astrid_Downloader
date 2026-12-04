@@ -104,6 +104,13 @@ export type LibraryService = {
     clipDurationSec: number,
     onProgress: (progress: number) => void,
   ) => Promise<DownloadJob>;
+  /** Uploads a device video and queues a bounded GIF conversion. */
+  createGifFromDevice: (
+    item: { uri: string; filename: string; durationSec: number },
+    startTimeSec: number,
+    clipDurationSec: number,
+    onProgress: (progress: number) => void,
+  ) => Promise<DownloadJob>;
   /** Prepares an adaptive HLS stream from a backend or device library video. */
   prepareHls: (
     item: Pick<LibraryItem, "id" | "filename" | "filePath">,

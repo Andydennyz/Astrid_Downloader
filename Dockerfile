@@ -19,7 +19,8 @@ ENV VITE_API_BASE_URL=$VITE_API_BASE_URL \
 RUN npm run build
 
 FROM nginx:alpine
-COPY nginx/default.conf /etc/nginx/conf.d/default.conf
+ENV BACKEND_UPSTREAMS="server backend:8000 max_fails=1 fail_timeout=10s;"
+COPY nginx/default.conf.template /etc/nginx/templates/default.conf.template
 COPY --from=frontend-build /app/dist/client/ /usr/share/nginx/html/
 
 EXPOSE 80

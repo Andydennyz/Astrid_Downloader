@@ -336,6 +336,51 @@ describe("HTTP service authentication", () => {
     expect(addListener).toHaveBeenCalledWith("progress", expect.any(Function));
   });
 
+  it("uploads an Android device video for GIF conversion without a library item", async () => {
+    vi.spyOn(Capacitor, "getPlatform").mockReturnValue("android");
+    getGuestToken.mockReturnValue("guest-token");
+    addListener.mockResolvedValue({ remove: vi.fn() });
+    uploadFile.mockResolvedValue({
+      responseCode: "200",
+      response: JSON.stringify({
+        id: "job-device-gif",
+        extension: "gif",
+        kind: "video",
+        qualityLabel: "GIF · 12 fps · 480 px",
+        status: "queued",
+        request: {
+          selection: { operation: "gif-conversion" },
+        },
+      }),
+    });
+
+    const job = await createHttpServices().library.createGifFromDevice(
+      {
+        uri: "content://media/external/video/media/9",
+        filename: "Phone clip.mp4",
+        durationSec: 32,
+      },
+      4,
+      2.5,
+      vi.fn(),
+    );
+
+    expect(job).toMatchObject({ id: "job-device-gif", extension: "gif" });
+    expect(uploadFile).toHaveBeenCalledWith(
+      expect.objectContaining({
+        url: "/api/v1/gifs",
+        params: {
+          startTimeSec: "4",
+          clipDurationSec: "2.5",
+          sourceDurationSec: "32",
+        },
+        path: "content://media/external/video/media/9",
+        fileKey: "file",
+        headers: { "X-Guest-Token": "guest-token" },
+      }),
+    );
+  });
+
   it("uploads a device-only library video to prepare an HLS stream", async () => {
     vi.spyOn(Capacitor, "getPlatform").mockReturnValue("android");
     getGuestToken.mockReturnValue("guest-token");

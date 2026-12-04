@@ -14,12 +14,7 @@ import { ServiceError } from "./errors.ts";
 
 export type DeviceMediaKind = "all" | "audio" | "video";
 export type DeviceMediaSort =
-  | "newest"
-  | "oldest"
-  | "largest"
-  | "smallest"
-  | "name-asc"
-  | "name-desc";
+  "newest" | "oldest" | "largest" | "smallest" | "name-asc" | "name-desc";
 
 export type DeviceMediaItem = {
   id: string;
@@ -29,6 +24,7 @@ export type DeviceMediaItem = {
   filename: string;
   relativePath: string;
   uri: string;
+  nativeUri?: string;
   thumbnailUrl: string;
   mimeType: string;
   durationSec: number;
@@ -85,6 +81,7 @@ export async function listDeviceMedia(options: {
     ...page,
     items: page.items.map((item) => ({
       ...item,
+      nativeUri: item.uri,
       uri: Capacitor.convertFileSrc(item.uri),
     })),
   };

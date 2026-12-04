@@ -915,6 +915,26 @@ function createHttpLibraryService(): LibraryService {
 
       return uploadLibraryJob(endpoint, path, blob, params, onProgress, "GIF");
     },
+    async createGifFromDevice(item, startTimeSec, clipDurationSec, onProgress) {
+      if (Capacitor.getPlatform() !== "android") {
+        throw new ServiceError(
+          "UNAVAILABLE",
+          "Selecting a video from device storage is currently available in the Android app.",
+        );
+      }
+      return uploadLibraryJob(
+        "gifs",
+        item.uri,
+        undefined,
+        {
+          startTimeSec: String(startTimeSec),
+          clipDurationSec: String(clipDurationSec),
+          sourceDurationSec: String(item.durationSec),
+        },
+        onProgress,
+        "GIF",
+      );
+    },
     async prepareHls(item, onProgress) {
       if (item.filePath) {
         const payload = await request<Record<string, unknown>>(

@@ -4,6 +4,7 @@ import android.content.BroadcastReceiver;
 import android.content.Context;
 import android.content.Intent;
 import android.content.IntentFilter;
+import android.media.AudioManager;
 import android.os.Build;
 
 import androidx.core.content.ContextCompat;
@@ -102,6 +103,41 @@ public class MediaDockBackgroundPlaybackPlugin extends Plugin {
         call.resolve();
     }
 
+    @PluginMethod
+    public void getMediaVolume(PluginCall call) {
+        AudioManager audioManager = getAudioManager(call);
+        if (audioManager == null) return;
+        int maximum = audioManager.getStreamMaxVolume(AudioManager.STREAM_MUSIC);
+        int current = audioManager.getStreamVolume(AudioManager.STREAM_MUSIC);
+        JSObject result = new JSObject();
+        result.put("volume", maximum > 0 ? (double) current / maximum : 0);
+        call.resolve(result);
+    }
+
+    @PluginMethod
+    public void setMediaVolume(PluginCall call) {
+        Double requestedVolume = call.getDouble("volume");
+        if (requestedVolume == null || !Double.isFinite(requestedVolume)) {
+            call.reject("A valid Android media volume is required.");
+            return;
+        }
+        AudioManager audioManager = getAudioManager(call);
+        if (audioManager == null) return;
+        int maximum = audioManager.getStreamMaxVolume(AudioManager.STREAM_MUSIC);
+        int requested = (int) Math.round(
+            Math.max(0, Math.min(1, requestedVolume)) * maximum
+        );
+        try {
+            audioManager.setStreamVolume(AudioManager.STREAM_MUSIC, requested, 0);
+            int current = audioManager.getStreamVolume(AudioManager.STREAM_MUSIC);
+            JSObject result = new JSObject();
+            result.put("volume", maximum > 0 ? (double) current / maximum : 0);
+            call.resolve(result);
+        } catch (Exception error) {
+            call.reject("Could not change Android media volume.", error);
+        }
+    }
+
     @Override
     protected void handleOnDestroy() {
         if (mediaActionReceiver != null) {
@@ -114,5 +150,14 @@ public class MediaDockBackgroundPlaybackPlugin extends Plugin {
     private double numberOrZero(PluginCall call, String key) {
         Double value = call.getDouble(key);
         return value == null || !Double.isFinite(value) ? 0 : value;
+    }
+
+    private AudioManager getAudioManager(PluginCall call) {
+        AudioManager audioManager = (AudioManager) getContext()
+            .getSystemService(Context.AUDIO_SERVICE);
+        if (audioManager == null) {
+            call.reject("Android media volume controls are unavailable.");
+        }
+        return audioManager;
     }
 }

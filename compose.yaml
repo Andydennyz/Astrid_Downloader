@@ -33,9 +33,11 @@ services:
         VITE_SUPABASE_URL: ${VITE_SUPABASE_URL:-}
         VITE_SUPABASE_PUBLISHABLE_KEY: ${VITE_SUPABASE_PUBLISHABLE_KEY:-}
         VITE_SUPABASE_ANON_KEY: ${VITE_SUPABASE_ANON_KEY:-}
+    environment:
+      BACKEND_UPSTREAMS: "${BACKEND_UPSTREAMS:-server backend:8000 max_fails=1 fail_timeout=10s;}"
     depends_on:
       backend:
-        condition: service_healthy
+        condition: service_started
     ports:
       - "5175:80"
     healthcheck:

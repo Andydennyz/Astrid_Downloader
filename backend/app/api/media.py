@@ -1068,39 +1068,37 @@ async def open_hls_asset(ticket: str, asset_path: str) -> FileResponse:
     )
 
 
-@router.post("/library/{library_id}/gifs", response_model=DownloadJobResponse)
-async def create_library_gif(
-    library_id: str,
-    file: UploadFile = File(...),
-    start_time_sec: float = Query(..., alias="startTimeSec"),
-    clip_duration_sec: float = Query(..., alias="clipDurationSec"),
-    current_user: AuthUser = Depends(get_current_user_or_guest),
-    db: AsyncSession = Depends(get_db),
+async def _create_uploaded_gif_job(
+    file: UploadFile,
+    current_user: AuthUser,
+    db: AsyncSession,
+    *,
+    original_filename: str,
+    title: str,
+    creator: str,
+    source_url: str,
+    thumbnail_url: str | None,
+    start_time_sec: float,
+    clip_duration_sec: float,
+    source_duration_sec: float,
+    expected_size: int | None = None,
+    source_library_id: str | None = None,
 ) -> DownloadJobResponse:
-    item = await db.scalar(
-        select(LibraryItem).where(
-            LibraryItem.id == library_id,
-            LibraryItem.user_id == current_user.user_id,
-        )
-    )
-    if item is None or item.kind != "video":
-        raise HTTPException(
-            status_code=status.HTTP_404_NOT_FOUND,
-            detail="Video library item not found.",
-        )
     if (
         not math.isfinite(start_time_sec)
         or not math.isfinite(clip_duration_sec)
+        or not math.isfinite(source_duration_sec)
         or start_time_sec < 0
         or not 0.5 <= clip_duration_sec <= 10
+        or source_duration_sec < 0
     ):
         raise HTTPException(
             status_code=status.HTTP_422_UNPROCESSABLE_ENTITY,
             detail="Choose a start time and a clip duration between 0.5 and 10 seconds.",
         )
     if (
-        item.duration_sec > 0
-        and start_time_sec + clip_duration_sec > item.duration_sec
+        source_duration_sec > 0
+        and start_time_sec + clip_duration_sec > source_duration_sec
     ):
         raise HTTPException(
             status_code=status.HTTP_422_UNPROCESSABLE_ENTITY,
@@ -1113,7 +1111,7 @@ async def create_library_gif(
             status_code=status.HTTP_400_BAD_REQUEST,
             detail="Choose a non-empty video file.",
         )
-    if item.size_bytes > 0 and upload_size != item.size_bytes:
+    if expected_size is not None and expected_size > 0 and upload_size != expected_size:
         raise HTTPException(
             status_code=status.HTTP_400_BAD_REQUEST,
             detail="The selected file size does not match this library video.",
@@ -1126,7 +1124,8 @@ async def create_library_gif(
                 f"{settings.max_video_upload_bytes // 1_000_000} MB upload limit."
             ),
         )
-    extension = Path(item.filename.replace("\\", "/")).suffix.lower().lstrip(".")
+    normalized_filename = Path(original_filename.replace("\\", "/")).name
+    extension = Path(normalized_filename).suffix.lower().lstrip(".")
     if extension not in _VIDEO_UPLOAD_EXTENSIONS:
         raise HTTPException(
             status_code=status.HTTP_415_UNSUPPORTED_MEDIA_TYPE,
@@ -1191,25 +1190,26 @@ async def create_library_gif(
         "audioFormat": "best",
         "container": "gif",
         "operation": "gif-conversion",
-        "sourceLibraryId": item.id,
         "startTimeSec": start_time_sec,
         "clipDurationSec": clip_duration_sec,
         "inputExtension": extension,
     }
+    if source_library_id:
+        selection["sourceLibraryId"] = source_library_id
     job = DownloadJob(
         id=job_id,
         user_id=current_user.user_id,
-        source_url=item.source_url,
-        title=item.title,
-        creator=item.creator,
-        thumbnail_url=item.thumbnail_url,
+        source_url=source_url,
+        title=title,
+        creator=creator,
+        thumbnail_url=thumbnail_url,
         duration_sec=round(clip_duration_sec),
         kind="video",
         extension="gif",
         quality_label="GIF · 12 fps · 480 px",
         priority="normal",
         destination=".",
-        filename=safe_filename(item.filename, item.title),
+        filename=safe_filename(normalized_filename, title),
         selection_json=json.dumps(selection, separators=(",", ":")),
         status="queued",
         progress=0.0,
@@ -1232,6 +1232,75 @@ async def create_library_gif(
         raise
     await queue_download_job(job.id)
     return DownloadJobResponse(**_serialize_download(job))
+
+
+@router.post("/library/{library_id}/gifs", response_model=DownloadJobResponse)
+async def create_library_gif(
+    library_id: str,
+    file: UploadFile = File(...),
+    start_time_sec: float = Query(..., alias="startTimeSec"),
+    clip_duration_sec: float = Query(..., alias="clipDurationSec"),
+    current_user: AuthUser = Depends(get_current_user_or_guest),
+    db: AsyncSession = Depends(get_db),
+) -> DownloadJobResponse:
+    item = await db.scalar(
+        select(LibraryItem).where(
+            LibraryItem.id == library_id,
+            LibraryItem.user_id == current_user.user_id,
+        )
+    )
+    if item is None or item.kind != "video":
+        raise HTTPException(
+            status_code=status.HTTP_404_NOT_FOUND,
+            detail="Video library item not found.",
+        )
+    return await _create_uploaded_gif_job(
+        file,
+        current_user,
+        db,
+        original_filename=item.filename,
+        title=item.title,
+        creator=item.creator,
+        source_url=item.source_url,
+        thumbnail_url=item.thumbnail_url,
+        start_time_sec=start_time_sec,
+        clip_duration_sec=clip_duration_sec,
+        source_duration_sec=item.duration_sec,
+        expected_size=item.size_bytes,
+        source_library_id=item.id,
+    )
+
+
+@router.post("/gifs", response_model=DownloadJobResponse)
+async def create_device_gif(
+    file: UploadFile = File(...),
+    start_time_sec: float = Query(..., alias="startTimeSec"),
+    clip_duration_sec: float = Query(..., alias="clipDurationSec"),
+    source_duration_sec: float = Query(0, alias="sourceDurationSec"),
+    current_user: AuthUser = Depends(get_current_user_or_guest),
+    db: AsyncSession = Depends(get_db),
+) -> DownloadJobResponse:
+    original_filename = Path((file.filename or "").replace("\\", "/")).name
+    title = Path(original_filename).stem or "On-device video"
+    user_repo = UserRepository(db)
+    await user_repo.get_or_create(
+        current_user.user_id,
+        current_user.email,
+        touch_guest_session=current_user.role == "guest",
+    )
+    return await _create_uploaded_gif_job(
+        file,
+        current_user,
+        db,
+        original_filename=original_filename,
+        title=title,
+        creator="On this device",
+        source_url="",
+        thumbnail_url=None,
+        start_time_sec=start_time_sec,
+        clip_duration_sec=clip_duration_sec,
+        source_duration_sec=source_duration_sec,
+    )
 
 
 @router.post("/downloads", response_model=DownloadJobResponse)

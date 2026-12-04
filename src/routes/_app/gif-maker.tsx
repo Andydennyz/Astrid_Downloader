@@ -1,5 +1,6 @@
 import { useMemo, useState } from "react";
 import { createFileRoute } from "@tanstack/react-router";
+import { Capacitor } from "@capacitor/core";
 import { CheckCircle2, CircleAlert, Image, LoaderCircle } from "lucide-react";
 import { Badge } from "@/components/ui/badge.tsx";
 import { Button } from "@/components/ui/button.tsx";
@@ -13,6 +14,11 @@ import {
 import { useLibrary } from "@/hooks/use-media-data.ts";
 import { errorMessage } from "@/services/errors.ts";
 import { getServices, type DownloadJob } from "@/services/index.ts";
+import {
+  listDeviceMedia,
+  requestDeviceMediaAccess,
+  type DeviceMediaItem,
+} from "@/services/device-media.ts";
 import {
   NATIVE_DOCUMENTS_MODE,
   requestNativeDownloadAccess,
@@ -30,6 +36,14 @@ function isGifJob(job: DownloadJob) {
 function GifMakerPage() {
   const { jobs, refresh } = useDownloads();
   const libraryQuery = useLibrary({ kind: "video" });
+  const [videoSource, setVideoSource] = useState<"library" | "device">(
+    "library",
+  );
+  const [deviceVideos, setDeviceVideos] = useState<DeviceMediaItem[]>([]);
+  const [deviceOffset, setDeviceOffset] = useState(0);
+  const [deviceHasMore, setDeviceHasMore] = useState(false);
+  const [deviceLoading, setDeviceLoading] = useState(false);
+  const [deviceError, setDeviceError] = useState<unknown>(null);
   const [selectedItemId, setSelectedItemId] = useState("");
   const [startTime, setStartTime] = useState("0");
   const [clipDuration, setClipDuration] = useState("4");
@@ -39,9 +53,17 @@ function GifMakerPage() {
   const [submittedJob, setSubmittedJob] = useState<DownloadJob | null>(null);
   const [error, setError] = useState<string | null>(null);
 
-  const videos = libraryQuery.data ?? [];
+  const isAndroid = Capacitor.getPlatform() === "android";
+  const videos =
+    videoSource === "device" ? deviceVideos : (libraryQuery.data ?? []);
   const selectedItem =
     videos.find((item) => item.id === selectedItemId) ?? videos[0];
+  const sourceError =
+    videoSource === "device" ? deviceError : libraryQuery.error;
+  const sourceLoading =
+    videoSource === "device"
+      ? deviceLoading && deviceVideos.length === 0
+      : libraryQuery.isLoading;
   const gifJobs = useMemo(
     () =>
       jobs
@@ -67,7 +89,41 @@ function GifMakerPage() {
   const uploadIsAllowed =
     !!selectedItem &&
     selectedItem.sizeBytes > 0 &&
-    selectedItem.sizeBytes <= MAX_MEDIA_UPLOAD_BYTES;
+    selectedItem.sizeBytes <= MAX_MEDIA_UPLOAD_BYTES &&
+    (videoSource !== "device" ||
+      Boolean(
+        selectedItem && "nativeUri" in selectedItem && selectedItem.nativeUri,
+      ));
+
+  const loadDeviceVideos = async (append = false) => {
+    setDeviceLoading(true);
+    setDeviceError(null);
+    try {
+      if (!append) {
+        const access = await requestDeviceMediaAccess();
+        if (!access.videoGranted) {
+          throw new Error(
+            "Allow MediaDock access to device videos to choose a video.",
+          );
+        }
+      }
+      const page = await listDeviceMedia({
+        kind: "video",
+        offset: append ? deviceOffset : 0,
+        limit: 30,
+        sort: "newest",
+      });
+      setDeviceVideos((current) =>
+        append ? [...current, ...page.items] : page.items,
+      );
+      setDeviceOffset(page.nextOffset);
+      setDeviceHasMore(page.hasMore);
+    } catch (reason) {
+      setDeviceError(reason);
+    } finally {
+      setDeviceLoading(false);
+    }
+  };
 
   const createGif = async () => {
     if (!selectedItem || uploading || !segmentIsValid || !uploadIsAllowed) {
@@ -96,12 +152,29 @@ function GifMakerPage() {
         await requestNativeDownloadAccess();
       }
 
-      const job = await services.library.createGif(
-        selectedItem,
-        startTimeSec,
-        clipDurationSec,
-        setUploadProgress,
-      );
+      let job: DownloadJob;
+      if (videoSource === "device") {
+        if (!("nativeUri" in selectedItem) || !selectedItem.nativeUri) {
+          throw new Error("This device video is no longer available.");
+        }
+        job = await services.library.createGifFromDevice(
+          {
+            uri: selectedItem.nativeUri,
+            filename: selectedItem.filename,
+            durationSec: selectedItem.durationSec,
+          },
+          startTimeSec,
+          clipDurationSec,
+          setUploadProgress,
+        );
+      } else {
+        job = await services.library.createGif(
+          selectedItem,
+          startTimeSec,
+          clipDurationSec,
+          setUploadProgress,
+        );
+      }
       setSubmittedJob(job);
       setActiveJobId(job.id);
       await refresh();
@@ -116,7 +189,7 @@ function GifMakerPage() {
     <PageContainer className="mx-auto flex max-w-[1080px] flex-col gap-5">
       <div>
         <p className="text-sm text-muted-foreground">
-          Make a short animated GIF from your video library
+          Make a short animated GIF from a downloaded or device video
         </p>
         <h2 className="font-display text-2xl font-semibold tracking-tight">
           GIF Maker
@@ -126,16 +199,45 @@ function GifMakerPage() {
       <Panel>
         <PanelHeader
           title="Create an animated GIF"
-          description="Choose a video and a segment. MediaDock makes a 12 fps GIF up to 480 px wide and saves it to your device when processing finishes."
+          description="Choose a video from MediaDock or device storage, then select a segment. GIFs are limited to 12 fps and 480 px wide."
         />
         <div className="space-y-5 px-5 pb-5">
-          {libraryQuery.isError ? (
+          <label className="block space-y-2 text-sm font-medium">
+            Video source
+            <select
+              value={videoSource}
+              onChange={(event) => {
+                const nextSource = event.currentTarget.value as
+                  "library" | "device";
+                setVideoSource(nextSource);
+                setSelectedItemId("");
+                if (nextSource === "device" && deviceVideos.length === 0) {
+                  void loadDeviceVideos();
+                }
+              }}
+              disabled={uploading}
+              className="h-11 w-full rounded-xl border border-border bg-background px-3 text-sm focus:border-primary"
+            >
+              <option value="library">MediaDock downloads</option>
+              {isAndroid && <option value="device">Device storage</option>}
+            </select>
+          </label>
+
+          {Boolean(sourceError) && (
             <div role="alert" className="text-sm text-destructive">
-              {errorMessage(libraryQuery.error, "Could not load your videos.")}
+              {errorMessage(sourceError, "Could not load your videos.")}
             </div>
+          )}
+
+          {sourceLoading ? (
+            <p className="py-4 text-center text-sm text-muted-foreground">
+              Loading videos…
+            </p>
           ) : videos.length === 0 ? (
             <p className="rounded-2xl border border-dashed border-border px-4 py-8 text-center text-sm text-muted-foreground">
-              Download a video first; it will appear here.
+              {videoSource === "device"
+                ? "No videos were found in device storage."
+                : "Download a video first; it will appear here."}
             </p>
           ) : (
             <>
@@ -158,6 +260,20 @@ function GifMakerPage() {
                   ))}
                 </select>
               </label>
+
+              {videoSource === "device" && deviceHasMore && (
+                <Button
+                  type="button"
+                  variant="outline"
+                  onClick={() => void loadDeviceVideos(true)}
+                  disabled={deviceLoading || uploading}
+                >
+                  {deviceLoading ? (
+                    <LoaderCircle className="mr-2 size-4 animate-spin" />
+                  ) : null}
+                  Load more device videos
+                </Button>
+              )}
 
               {selectedItem && (
                 <div className="flex items-center gap-3 rounded-xl border border-border bg-background/50 p-3">

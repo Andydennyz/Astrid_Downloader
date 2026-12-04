@@ -14,11 +14,15 @@ const nativePlayback = vi.hoisted(() => ({
   addListener: vi.fn(),
   update: vi.fn(),
   stop: vi.fn(),
+  getVolume: vi.fn(),
+  setVolume: vi.fn(),
   listener: null as ((event: NativeMediaActionEvent) => void) | null,
 }));
 
 vi.mock("@/services/native-background-playback.ts", () => ({
   addNativePlaybackListener: nativePlayback.addListener,
+  getNativeMediaVolume: nativePlayback.getVolume,
+  setNativeMediaVolume: nativePlayback.setVolume,
   updateNativePlayback: nativePlayback.update,
   stopNativePlayback: nativePlayback.stop,
 }));
@@ -72,6 +76,10 @@ describe("MediaPlayer resume playback", () => {
     nativePlayback.listener = null;
     nativePlayback.update.mockResolvedValue(undefined);
     nativePlayback.stop.mockResolvedValue(undefined);
+    nativePlayback.getVolume.mockResolvedValue({ volume: 1 });
+    nativePlayback.setVolume.mockImplementation(async (volume: number) => ({
+      volume,
+    }));
     nativePlayback.addListener.mockImplementation(
       (listener: (event: NativeMediaActionEvent) => void) => {
         nativePlayback.listener = listener;
@@ -461,6 +469,38 @@ describe("MediaPlayer resume playback", () => {
     fireEvent.pointerUp(stage, { pointerId: 3 });
   });
 
+  it("uses Android system media volume for video controls", async () => {
+    vi.spyOn(Capacitor, "getPlatform").mockReturnValue("android");
+    nativePlayback.getVolume.mockResolvedValue({ volume: 0.4 });
+    nativePlayback.setVolume.mockResolvedValue({ volume: 0.6 });
+    render(<MediaPlayer source={source} />);
+    const video = screen.getByLabelText("Test video") as HTMLVideoElement;
+    const volumeSlider = screen.getByRole("slider", { name: "Video volume" });
+
+    await waitFor(() => expect(volumeSlider).toHaveValue("0.4"));
+    fireEvent.change(volumeSlider, { target: { value: "0.6" } });
+
+    await waitFor(() =>
+      expect(nativePlayback.setVolume).toHaveBeenCalledWith(0.6),
+    );
+
+    const stage = stageFor(video);
+    fireEvent.pointerDown(stage, {
+      pointerId: 7,
+      clientX: 290,
+      clientY: 100,
+    });
+    fireEvent.pointerMove(stage, {
+      pointerId: 7,
+      clientX: 290,
+      clientY: 60,
+    });
+    await waitFor(() =>
+      expect(nativePlayback.setVolume).toHaveBeenCalledWith(0.8),
+    );
+    expect(video.volume).toBe(1);
+  });
+
   it("honors disabled gesture preferences without disabling tap-to-play", () => {
     window.localStorage.setItem(
       PLAYBACK_PREFERENCES_KEY,
@@ -768,7 +808,8 @@ describe("MediaPlayer resume playback", () => {
         JSON.stringify([
           {
             plainLyrics: "First lyric line\nSecond lyric line",
-            syncedLyrics: "[00:00.00]First lyric line\n[00:02.00]Second lyric line",
+            syncedLyrics:
+              "[00:00.00]First lyric line\n[00:02.00]Second lyric line",
           },
         ]),
         { status: 200, headers: { "Content-Type": "application/json" } },
@@ -781,13 +822,49 @@ describe("MediaPlayer resume playback", () => {
       />,
     );
 
-    expect(await screen.findByRole("region", { name: "Song lyrics" })).toHaveTextContent(
-      "First lyric line",
-    );
+    expect(
+      await screen.findByRole("region", { name: "Song lyrics" }),
+    ).toHaveTextContent("First lyric line");
     expect(globalThis.fetch).toHaveBeenCalledWith(
       expect.stringContaining("track_name=Test+audio&artist_name=Test+artist"),
       expect.any(Object),
     );
+  });
+
+  it("moves lyrics between timed lines without waiting for media timeupdate events", () => {
+    let updateFrame: FrameRequestCallback | undefined;
+    vi.spyOn(window, "requestAnimationFrame").mockImplementation((callback) => {
+      updateFrame = callback;
+      return 1;
+    });
+    vi.spyOn(window, "cancelAnimationFrame").mockImplementation(() => {});
+    render(
+      <MediaPlayer
+        source={{
+          ...audioSource,
+          lyrics: "First lyric line\nSecond lyric line",
+        }}
+        audioExpanded
+      />,
+    );
+    const audio = screen.getByLabelText("Test audio") as HTMLAudioElement;
+    Object.defineProperty(audio, "duration", {
+      configurable: true,
+      value: 4,
+    });
+    Object.defineProperty(audio, "paused", {
+      configurable: true,
+      get: () => false,
+    });
+    fireEvent.loadedMetadata(audio);
+    fireEvent.play(audio);
+    audio.currentTime = 2;
+
+    act(() => updateFrame?.(16));
+
+    expect(
+      screen.getByRole("region", { name: "Song lyrics" }).firstElementChild,
+    ).toHaveStyle({ transform: "translate3d(0, -1.4rem, 0)" });
   });
 
   it("offers a web search when the lyrics service finds no lyrics", async () => {
@@ -804,7 +881,9 @@ describe("MediaPlayer resume playback", () => {
       />,
     );
 
-    expect(await screen.findByText("No lyrics were found for this song.")).toBeVisible();
+    expect(
+      await screen.findByText("No lyrics were found for this song."),
+    ).toBeVisible();
     expect(
       screen.getByRole("link", { name: "Search the web for lyrics" }),
     ).toHaveAttribute("target", "_blank");

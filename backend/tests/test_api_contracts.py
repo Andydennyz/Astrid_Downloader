@@ -378,6 +378,55 @@ def test_library_gif_upload_queues_a_bounded_conversion_job(
     assert queued_ids == [payload["id"]]
 
 
+def test_device_gif_upload_queues_without_a_library_record(
+    api_client, tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    client, _, _ = api_client
+    monkeypatch.setattr(media_api.settings, "storage_path", str(tmp_path / "storage"))
+    monkeypatch.setattr(media_api, "storage_disk_free_bytes", lambda: 10_000_000_000)
+    queued_ids: list[str] = []
+
+    async def enqueue(job_id: str) -> None:
+        queued_ids.append(job_id)
+
+    monkeypatch.setattr(media_api, "queue_download_job", enqueue)
+    video_bytes = b"device-video"
+    response = client.post(
+        "/api/v1/gifs",
+        params={
+            "startTimeSec": "2",
+            "clipDurationSec": "3",
+            "sourceDurationSec": "20",
+        },
+        files={"file": ("phone-clip.mp4", video_bytes, "video/mp4")},
+    )
+
+    assert response.status_code == 200
+    payload = response.json()
+    assert payload["status"] == "queued"
+    assert payload["request"]["title"] == "phone-clip"
+    assert payload["request"]["creator"] == "On this device"
+    assert payload["request"]["selection"]["operation"] == "gif-conversion"
+    assert payload["request"]["selection"]["startTimeSec"] == 2
+    assert "sourceLibraryId" not in payload["request"]["selection"]
+    assert queued_ids == [payload["id"]]
+    assert transcode_input_path(
+        "user-1", payload["id"], "mp4"
+    ).read_bytes() == video_bytes
+
+    beyond_source = client.post(
+        "/api/v1/gifs",
+        params={
+            "startTimeSec": "18",
+            "clipDurationSec": "3",
+            "sourceDurationSec": "20",
+        },
+        files={"file": ("phone-clip.mp4", video_bytes, "video/mp4")},
+    )
+    assert beyond_source.status_code == 422
+    assert queued_ids == [payload["id"]]
+
+
 def test_hls_upload_creates_private_playback_ticket_and_confines_assets(
     api_client, tmp_path: Path, monkeypatch: pytest.MonkeyPatch
 ) -> None:
