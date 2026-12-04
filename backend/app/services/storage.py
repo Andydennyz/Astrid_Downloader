@@ -61,6 +61,74 @@ def resolve_destination(user_id: str, destination: str) -> Path:
     return resolved
 
 
+def transcode_input_path(user_id: str, job_id: str, extension: str) -> Path:
+    if not re.fullmatch(r"[a-f0-9-]{36}", job_id):
+        raise StorageError("The transcode job identifier is invalid.")
+    if not re.fullmatch(r"[a-z0-9]{1,10}", extension):
+        raise StorageError("The uploaded video extension is invalid.")
+    return resolve_destination(
+        user_id,
+        f".transcodes/{job_id}/input.{extension}",
+    )
+
+
+def transcode_upload_path(user_id: str, job_id: str) -> Path:
+    if not re.fullmatch(r"[a-f0-9-]{36}", job_id):
+        raise StorageError("The transcode job identifier is invalid.")
+    return resolve_destination(user_id, f".transcodes/{job_id}/input.uploading")
+
+
+def video_thumbnail_path(user_id: str, library_id: str, index: int) -> Path:
+    if not re.fullmatch(r"[A-Za-z0-9._-]{1,255}", library_id):
+        raise StorageError("The library item identifier is invalid.")
+    if index not in {0, 1, 2}:
+        raise StorageError("The video thumbnail index is invalid.")
+    return resolve_destination(
+        user_id,
+        f".thumbnails/{library_id}/frame-{index + 1:02d}.jpg",
+    )
+
+
+def video_thumbnail_paths(user_id: str, library_id: str) -> tuple[Path, Path, Path]:
+    return tuple(
+        video_thumbnail_path(user_id, library_id, index)
+        for index in range(3)
+    )
+
+
+def video_thumbnail_source_path(user_id: str, library_id: str) -> Path:
+    if not re.fullmatch(r"[A-Za-z0-9._-]{1,255}", library_id):
+        raise StorageError("The library item identifier is invalid.")
+    return resolve_destination(
+        user_id,
+        f".thumbnails/{library_id}/source.upload",
+    )
+
+
+def hls_stream_path(user_id: str, library_id: str) -> Path:
+    if not re.fullmatch(r"[A-Za-z0-9._-]{1,255}", library_id):
+        raise StorageError("The library item identifier is invalid.")
+    return resolve_destination(user_id, f".hls/{library_id}")
+
+
+def hls_stream_root(user_id: str) -> Path:
+    return resolve_destination(user_id, ".hls")
+
+
+def hls_stream_size_bytes(user_id: str) -> int:
+    root = hls_stream_root(user_id)
+    if not root.exists():
+        return 0
+    total = 0
+    for path in root.rglob("*"):
+        if not path.is_file():
+            continue
+        resolved_path = path.resolve(strict=True)
+        resolved_path.relative_to(root)
+        total += resolved_path.stat().st_size
+    return total
+
+
 def safe_filename(value: str | None, fallback: str) -> str:
     candidate = (value or fallback).replace("\\", "/").rsplit("/", 1)[-1].strip()
     candidate = re.sub(r'[<>:"/\\|?*\x00-\x1f]', "_", candidate).strip(" .")

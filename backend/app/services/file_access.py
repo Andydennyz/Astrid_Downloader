@@ -18,15 +18,23 @@ def _decode(value: str) -> bytes:
     return base64.urlsafe_b64decode(value + "=" * (-len(value) % 4))
 
 
-def create_file_access_ticket(user_id: str, file_path: str, disposition: str = "inline") -> str:
+def create_file_access_ticket(
+    user_id: str,
+    file_path: str,
+    disposition: str = "inline",
+    *,
+    ttl_seconds: int = 60 * 60 * 24,
+) -> str:
     if disposition not in {"inline", "attachment"}:
         raise ValueError("Unsupported file disposition.")
+    if ttl_seconds <= 0:
+        raise ValueError("Ticket lifetime must be positive.")
     payload = json.dumps(
         {
             "user_id": user_id,
             "file_path": file_path,
             "disposition": disposition,
-            "expires_at": int(time.time()) + 60 * 60 * 24,
+            "expires_at": int(time.time()) + ttl_seconds,
         },
         separators=(",", ":"),
         sort_keys=True,

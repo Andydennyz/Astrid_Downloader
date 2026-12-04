@@ -1,8 +1,11 @@
 import asyncio
 import json
 from pathlib import Path
+import shutil
+import subprocess
 import threading
 import time
+from uuid import uuid4
 
 import pytest
 import yt_dlp
@@ -13,6 +16,12 @@ from sqlalchemy.ext.asyncio import async_sessionmaker, create_async_engine
 from app.database.base import Base
 from app.database.models import DownloadJob, HistoryItem, LibraryItem, User
 from app.services.downloader import DownloadWorker
+from app.services.storage import (
+    hls_stream_path,
+    transcode_input_path,
+    user_storage_root,
+    video_thumbnail_source_path,
+)
 
 
 def test_output_path_uses_user_root_safe_filename_and_job_suffix(
@@ -33,6 +42,160 @@ def test_output_path_uses_user_root_safe_filename_and_job_suffix(
     assert output_path == (
         tmp_path / "user-1" / "Downloads" / "Astrid" / "Video" / "Custom title-job1234.mp4"
     )
+
+
+def test_transcode_command_preserves_aspect_ratio_and_does_not_upscale() -> None:
+    command = DownloadWorker._build_transcode_command(
+        Path("source.mp4"),
+        Path("converted.mp4"),
+        720,
+    )
+
+    assert command[command.index("-vf") + 1] == r"scale=-2:min(720\,ih):flags=lanczos"
+    assert command[command.index("-map") + 1] == "0:v:0"
+    assert "libx264" in command
+    assert "aac" in command
+    assert command[-1] == "converted.mp4"
+
+
+@pytest.mark.parametrize(
+    ("output_format", "output_extension", "audio_codec"),
+    [
+        ("mp3", "mp3", "libmp3lame"),
+        ("aac", "m4a", "aac"),
+        ("wav", "wav", "pcm_s16le"),
+        ("flac", "flac", "flac"),
+        ("ogg", "ogg", "libvorbis"),
+    ],
+)
+def test_audio_extraction_command_processes_only_the_audio_stream(
+    output_format: str, output_extension: str, audio_codec: str
+) -> None:
+    command = DownloadWorker._build_audio_extraction_command(
+        Path("source.mp4"),
+        Path(f"extracted.{output_extension}"),
+        output_format,
+    )
+
+    assert command[command.index("-map") + 1] == "0:a:0"
+    assert "-vn" in command
+    assert command[command.index("-c:a") + 1] == audio_codec
+    assert "-c:v" not in command
+    assert "-vf" not in command
+
+
+def test_hls_worker_generates_bounded_renditions_without_creating_library_history(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    ffmpeg = shutil.which("ffmpeg")
+    ffprobe = shutil.which("ffprobe")
+    if not ffmpeg or not ffprobe:
+        pytest.skip("FFmpeg and FFprobe are required for the HLS integration test.")
+
+    storage_path = tmp_path / "storage"
+    monkeypatch.setattr("app.services.downloader.settings.storage_path", str(storage_path))
+    monkeypatch.setattr("app.services.downloader.settings.storage_quota_bytes", 0)
+    monkeypatch.setattr(
+        "app.services.downloader.storage_disk_free_bytes",
+        lambda: 10_000_000_000,
+    )
+    source_path = user_storage_root("user-hls") / "Downloads" / "source.mp4"
+    source_path.parent.mkdir(parents=True)
+    subprocess.run(
+        [
+            ffmpeg,
+            "-y",
+            "-v",
+            "error",
+            "-f",
+            "lavfi",
+            "-i",
+            "color=c=black:s=640x480:r=24",
+            "-t",
+            "2",
+            "-c:v",
+            "libx264",
+            "-preset",
+            "ultrafast",
+            "-pix_fmt",
+            "yuv420p",
+            str(source_path),
+        ],
+        check=True,
+        stdout=subprocess.DEVNULL,
+        stderr=subprocess.DEVNULL,
+    )
+
+    async def run_worker() -> None:
+        engine = create_async_engine(
+            f"sqlite+aiosqlite:///{tmp_path / 'hls-worker.db'}"
+        )
+        try:
+            async with engine.begin() as connection:
+                await connection.run_sync(Base.metadata.create_all)
+            sessions = async_sessionmaker(engine, expire_on_commit=False)
+            monkeypatch.setattr("app.services.downloader.SessionLocal", sessions)
+            job_id = str(uuid4())
+            library_id = "lib_hls-video"
+            async with sessions() as session:
+                session.add(User(id="user-hls", email=None))
+                job = DownloadJob(
+                    id=job_id,
+                    user_id="user-hls",
+                    source_url="https://example.com/video",
+                    title="Adaptive video",
+                    creator="Creator",
+                    kind="video",
+                    extension="m3u8",
+                    quality_label="Adaptive HLS",
+                    destination="",
+                    selection_json=json.dumps(
+                        {
+                            "operation": "hls-streaming",
+                            "sourceLibraryId": library_id,
+                            "sourceMode": "library",
+                            "inputExtension": "mp4",
+                        }
+                    ),
+                    status="processing",
+                    file_path=str(source_path),
+                )
+                session.add(job)
+                await session.commit()
+
+            worker = DownloadWorker()
+            await worker._process_hls_job(job, threading.Event())
+
+            async with sessions() as session:
+                completed_job = await session.get(DownloadJob, job_id)
+                assert completed_job is not None
+                assert completed_job.status == "completed"
+                assert completed_job.progress == 1
+                assert completed_job.file_path is None
+                assert completed_job.downloaded_bytes > 0
+                assert await session.get(LibraryItem, library_id) is None
+                assert (
+                    await session.execute(select(HistoryItem))
+                ).scalars().all() == []
+
+            stream_root = hls_stream_path("user-hls", library_id)
+            master_playlist = (stream_root / "master.m3u8").read_text(
+                encoding="utf-8"
+            )
+            assert "360p/index.m3u8" in master_playlist
+            assert "480p/index.m3u8" in master_playlist
+            assert not (stream_root / "720p").exists()
+            for expected_height in (360, 480):
+                rendition = stream_root / f"{expected_height}p"
+                assert (rendition / "index.m3u8").is_file()
+                segments = list(rendition.glob("*.ts"))
+                assert segments
+                _, actual_height = await worker._probe_video_dimensions(segments[0])
+                assert actual_height <= expected_height
+        finally:
+            await engine.dispose()
+
+    asyncio.run(run_worker())
 
 
 def test_video_plus_audio_selection_requires_audio_and_uses_the_selected_container(
@@ -56,11 +219,129 @@ def test_video_plus_audio_selection_requires_audio_and_uses_the_selected_contain
     assert worker._pick_format(job) == (
         "bestvideo[height<=1080]+bestaudio/"
         "bestvideo[width<=1080]+bestaudio/"
-        "best[height<=1080]/best[width<=1080]"
+        "best[height<=1080]/best[width<=1080]/bestvideo+bestaudio/best"
     )
     output_path = worker._build_output_path(job)
     assert output_path.suffix == ".%(ext)s"
     assert worker._final_output_path(output_path, job).suffix == ".webm"
+
+
+@pytest.mark.parametrize("format_id", ["137", "137+140", "hls-720"])
+def test_custom_format_selection_is_used_by_the_downloader(format_id: str) -> None:
+    job = DownloadJob(
+        id="job-custom",
+        user_id="user-1",
+        title="Custom format",
+        destination=".",
+        kind="video",
+        selection_json=json.dumps(
+            {"mode": "video+audio", "customFormatId": format_id}
+        ),
+    )
+
+    assert DownloadWorker()._pick_format(job) == (
+        f"{format_id}/bestvideo+bestaudio/best"
+    )
+
+
+def test_video_only_mode_falls_back_to_muxed_sources() -> None:
+    job = DownloadJob(
+        id="job-muxed",
+        user_id="user-1",
+        title="Muxed video",
+        destination=".",
+        kind="video",
+        selection_json=json.dumps({"mode": "video", "videoQuality": "best"}),
+    )
+    formats = [
+        {
+            "format_id": "muxed",
+            "ext": "mp4",
+            "url": "https://example.com/video",
+            "width": 720,
+            "height": 1280,
+            "vcodec": "h264",
+            "acodec": "aac",
+        },
+    ]
+
+    with yt_dlp.YoutubeDL({"quiet": True}) as ydl:
+        selected = list(
+            ydl.build_format_selector(DownloadWorker()._pick_format(job))(
+                {"formats": formats, "incomplete": True}
+            )
+        )
+
+    assert selected[0]["format_id"] == "muxed"
+
+
+def test_mp4_download_prefers_phone_friendly_h264_and_aac_formats() -> None:
+    job = DownloadJob(
+        id="job-compatible",
+        user_id="user-1",
+        title="Compatible reel",
+        destination=".",
+        kind="video",
+        selection_json=json.dumps(
+            {"mode": "video+audio", "container": "mp4"}
+        ),
+    )
+    formats = [
+        {
+            "format_id": "av1",
+            "ext": "mp4",
+            "url": "https://example.com/av1",
+            "width": 1080,
+            "height": 1920,
+            "fps": 60,
+            "vcodec": "av01.0.08M.08",
+            "acodec": "none",
+        },
+        {
+            "format_id": "h264",
+            "ext": "mp4",
+            "url": "https://example.com/h264",
+            "width": 1080,
+            "height": 1920,
+            "fps": 30,
+            "vcodec": "avc1.640028",
+            "acodec": "none",
+        },
+        {
+            "format_id": "audio",
+            "ext": "m4a",
+            "url": "https://example.com/audio",
+            "vcodec": "none",
+            "acodec": "mp4a.40.2",
+        },
+    ]
+
+    sort_options = DownloadWorker._format_sort(job)
+    assert sort_options is not None
+    with yt_dlp.YoutubeDL({"quiet": True, "format_sort": sort_options}) as ydl:
+        selected = list(
+            ydl.build_format_selector(DownloadWorker()._pick_format(job))(
+                {"formats": formats, "incomplete": True}
+            )
+        )
+
+    assert selected[0]["format_id"] == "h264+audio"
+
+
+def test_custom_format_selection_rejects_format_expressions() -> None:
+    job = DownloadJob(
+        id="job-invalid-custom",
+        user_id="user-1",
+        title="Invalid custom format",
+        destination=".",
+        kind="video",
+        selection_json=json.dumps(
+            {"mode": "video+audio", "customFormatId": "137/best"}
+        ),
+    )
+
+    with pytest.raises(ValueError, match="selected media format is invalid"):
+        DownloadWorker()._pick_format(job)
 
 
 @pytest.mark.parametrize(
@@ -228,6 +509,57 @@ async def test_mark_completed_persists_actual_file_path_and_size(
     await engine.dispose()
 
 
+@pytest.mark.asyncio
+async def test_worker_generates_device_only_video_thumbnails_from_temporary_upload(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    engine, sessions = await _create_worker_database(tmp_path, monkeypatch)
+    monkeypatch.setattr("app.services.storage.settings.storage_path", str(tmp_path / "storage"))
+    library_id = f"lib_{uuid4()}"
+    source_path = video_thumbnail_source_path("user-1", library_id)
+    source_path.parent.mkdir(parents=True, exist_ok=True)
+    source_path.write_bytes(b"uploaded-video")
+    async with sessions() as session:
+        session.add(
+            LibraryItem(
+                id=library_id,
+                user_id="user-1",
+                title="Device-only video",
+                creator="Creator",
+                filename="saved.mp4",
+                source_url="https://example.com/video",
+                file_path="",
+                kind="video",
+                extension="mp4",
+                quality_label="best",
+                size_bytes=len(b"uploaded-video"),
+                thumbnail_generation_status="pending",
+            )
+        )
+        await session.commit()
+
+    worker = DownloadWorker()
+    generated_sources: list[Path] = []
+
+    async def generate(user_id: str, item_id: str, video_path: Path) -> int:
+        assert user_id == "user-1"
+        assert item_id == library_id
+        generated_sources.append(video_path)
+        return 12
+
+    monkeypatch.setattr(worker, "_generate_video_thumbnail_files", generate)
+    await worker._process_video_thumbnails(library_id)
+
+    async with sessions() as session:
+        item = await session.get(LibraryItem, library_id)
+        assert item is not None
+        assert item.thumbnail_generation_status == "ready"
+        assert item.duration_sec == 12
+    assert generated_sources == [source_path]
+    assert not source_path.exists()
+    await engine.dispose()
+
+
 async def _create_worker_database(tmp_path: Path, monkeypatch: pytest.MonkeyPatch):
     engine = create_async_engine(f"sqlite+aiosqlite:///{tmp_path / 'worker.db'}")
     async with engine.begin() as connection:
@@ -238,6 +570,471 @@ async def _create_worker_database(tmp_path: Path, monkeypatch: pytest.MonkeyPatc
         session.add(User(id="user-1", email=None))
         await session.commit()
     return engine, sessions
+
+
+@pytest.mark.asyncio
+async def test_worker_transcodes_uploaded_video_and_records_the_result(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    ffmpeg = shutil.which("ffmpeg")
+    ffprobe = shutil.which("ffprobe")
+    if not ffmpeg or not ffprobe:
+        pytest.skip("FFmpeg and FFprobe are required for this integration test.")
+
+    engine, sessions = await _create_worker_database(tmp_path, monkeypatch)
+    storage_path = tmp_path / "storage"
+    monkeypatch.setattr("app.services.storage.settings.storage_path", str(storage_path))
+    monkeypatch.setattr(
+        "app.services.downloader.storage_disk_free_bytes",
+        lambda: 10_000_000_000,
+    )
+    job_id = str(uuid4())
+    input_path = transcode_input_path("user-1", job_id, "mp4")
+    input_path.parent.mkdir(parents=True, exist_ok=True)
+    subprocess.run(
+        [
+            ffmpeg,
+            "-y",
+            "-v",
+            "error",
+            "-f",
+            "lavfi",
+            "-i",
+            "testsrc=size=1280x720:rate=30",
+            "-f",
+            "lavfi",
+            "-i",
+            "sine=frequency=1000:sample_rate=48000",
+            "-t",
+            "2",
+            "-c:v",
+            "libx264",
+            "-pix_fmt",
+            "yuv420p",
+            "-c:a",
+            "aac",
+            str(input_path),
+        ],
+        check=True,
+        capture_output=True,
+        text=True,
+    )
+    async with sessions() as session:
+        session.add(
+            DownloadJob(
+                id=job_id,
+                user_id="user-1",
+                source_url="",
+                title="Test clip",
+                creator="Uploaded video",
+                duration_sec=0,
+                destination=".",
+                filename="Test clip",
+                selection_json=json.dumps(
+                    {
+                        "mode": "video",
+                        "videoQuality": "360p",
+                        "audioFormat": "best",
+                        "container": "mp4",
+                        "operation": "video-transcode",
+                        "targetHeight": 360,
+                        "inputExtension": "mp4",
+                    }
+                ),
+                status="queued",
+                extension="mp4",
+                kind="video",
+                quality_label="360p",
+            )
+        )
+        await session.commit()
+
+    await DownloadWorker()._process_job(job_id)
+
+    async with sessions() as session:
+        job = await session.get(DownloadJob, job_id)
+        library_item = await session.get(LibraryItem, f"lib_{job_id}")
+        assert job is not None
+        assert job.status == "completed"
+        assert job.duration_sec == 2
+        assert job.progress == 1.0
+        assert job.file_path is not None
+        assert library_item is not None
+        assert library_item.quality_label == "360p"
+        output_path = Path(job.file_path)
+
+    output_probe = subprocess.run(
+        [
+            ffprobe,
+            "-v",
+            "error",
+            "-select_streams",
+            "v:0",
+            "-show_entries",
+            "stream=width,height",
+            "-of",
+            "json",
+            str(output_path),
+        ],
+        check=True,
+        capture_output=True,
+        text=True,
+    )
+    dimensions = json.loads(output_probe.stdout)["streams"][0]
+    assert (dimensions["width"], dimensions["height"]) == (640, 360)
+    assert not input_path.exists()
+    await engine.dispose()
+
+
+@pytest.mark.asyncio
+async def test_worker_compresses_video_and_preserves_its_resolution(
+    tmp_path: Path,
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    ffmpeg = shutil.which("ffmpeg")
+    ffprobe = shutil.which("ffprobe")
+    if not ffmpeg or not ffprobe:
+        pytest.skip("FFmpeg and FFprobe are required for this integration test.")
+
+    engine, sessions = await _create_worker_database(tmp_path, monkeypatch)
+    storage_path = tmp_path / "storage"
+    monkeypatch.setattr("app.services.storage.settings.storage_path", str(storage_path))
+    monkeypatch.setattr(
+        "app.services.downloader.storage_disk_free_bytes",
+        lambda: 10_000_000_000,
+    )
+    job_id = str(uuid4())
+    input_path = transcode_input_path("user-1", job_id, "mp4")
+    input_path.parent.mkdir(parents=True, exist_ok=True)
+    subprocess.run(
+        [
+            ffmpeg,
+            "-y",
+            "-v",
+            "error",
+            "-f",
+            "lavfi",
+            "-i",
+            "testsrc=size=640x360:rate=30",
+            "-f",
+            "lavfi",
+            "-i",
+            "sine=frequency=1000:sample_rate=48000",
+            "-t",
+            "2",
+            "-c:v",
+            "libx264",
+            "-preset",
+            "ultrafast",
+            "-crf",
+            "18",
+            "-pix_fmt",
+            "yuv420p",
+            "-c:a",
+            "aac",
+            str(input_path),
+        ],
+        check=True,
+        capture_output=True,
+        text=True,
+    )
+    async with sessions() as session:
+        session.add(
+            DownloadJob(
+                id=job_id,
+                user_id="user-1",
+                source_url="",
+                title="Test clip",
+                creator="Uploaded video",
+                duration_sec=2,
+                destination=".",
+                filename="Test clip",
+                selection_json=json.dumps(
+                    {
+                        "mode": "video",
+                        "videoQuality": "best",
+                        "audioFormat": "best",
+                        "container": "mp4",
+                        "operation": "video-compression",
+                        "inputExtension": "mp4",
+                    }
+                ),
+                status="queued",
+                extension="mp4",
+                kind="video",
+                quality_label="CRF 28",
+            )
+        )
+        await session.commit()
+
+    await DownloadWorker()._process_job(job_id)
+
+    async with sessions() as session:
+        job = await session.get(DownloadJob, job_id)
+        assert job is not None
+        assert job.status == "completed"
+        assert job.progress == 1.0
+        assert job.file_path is not None
+        output_path = Path(job.file_path)
+
+    output_probe = subprocess.run(
+        [
+            ffprobe,
+            "-v",
+            "error",
+            "-show_entries",
+            "stream=codec_type,codec_name,width,height",
+            "-of",
+            "json",
+            str(output_path),
+        ],
+        check=True,
+        capture_output=True,
+        text=True,
+    )
+    streams = json.loads(output_probe.stdout)["streams"]
+    video_stream = next(stream for stream in streams if stream["codec_type"] == "video")
+    audio_stream = next(stream for stream in streams if stream["codec_type"] == "audio")
+    assert video_stream["codec_name"] == "h264"
+    assert (video_stream["width"], video_stream["height"]) == (640, 360)
+    assert audio_stream["codec_name"] == "aac"
+    assert not input_path.exists()
+    await engine.dispose()
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize(
+    ("output_format", "output_extension", "audio_codec"),
+    [
+        ("mp3", "mp3", "mp3"),
+        ("aac", "m4a", "aac"),
+        ("wav", "wav", "pcm_s16le"),
+        ("flac", "flac", "flac"),
+        ("ogg", "ogg", "vorbis"),
+    ],
+)
+async def test_worker_extracts_audio_without_video_and_records_the_result(
+    tmp_path: Path,
+    monkeypatch: pytest.MonkeyPatch,
+    output_format: str,
+    output_extension: str,
+    audio_codec: str,
+) -> None:
+    ffmpeg = shutil.which("ffmpeg")
+    ffprobe = shutil.which("ffprobe")
+    if not ffmpeg or not ffprobe:
+        pytest.skip("FFmpeg and FFprobe are required for this integration test.")
+
+    engine, sessions = await _create_worker_database(tmp_path, monkeypatch)
+    storage_path = tmp_path / "storage"
+    monkeypatch.setattr("app.services.storage.settings.storage_path", str(storage_path))
+    monkeypatch.setattr(
+        "app.services.downloader.storage_disk_free_bytes",
+        lambda: 10_000_000_000,
+    )
+    job_id = str(uuid4())
+    input_path = transcode_input_path("user-1", job_id, "mp4")
+    input_path.parent.mkdir(parents=True, exist_ok=True)
+    subprocess.run(
+        [
+            ffmpeg,
+            "-y",
+            "-v",
+            "error",
+            "-f",
+            "lavfi",
+            "-i",
+            "testsrc=size=320x240:rate=15",
+            "-f",
+            "lavfi",
+            "-i",
+            "sine=frequency=1000:sample_rate=48000",
+            "-t",
+            "2",
+            "-c:v",
+            "libx264",
+            "-pix_fmt",
+            "yuv420p",
+            "-c:a",
+            "aac",
+            str(input_path),
+        ],
+        check=True,
+        capture_output=True,
+        text=True,
+    )
+    async with sessions() as session:
+        session.add(
+            DownloadJob(
+                id=job_id,
+                user_id="user-1",
+                source_url="",
+                title="Test clip",
+                creator="Uploaded video",
+                duration_sec=0,
+                destination=".",
+                filename="Test clip",
+                selection_json=json.dumps(
+                    {
+                        "mode": "audio",
+                        "videoQuality": "best",
+                        "audioFormat": "best",
+                        "container": "mp4",
+                        "operation": "audio-extraction",
+                        "outputFormat": output_format,
+                        "inputExtension": "mp4",
+                    }
+                ),
+                status="queued",
+                extension=output_extension,
+                kind="audio",
+                quality_label="MP3",
+            )
+        )
+        await session.commit()
+
+    await DownloadWorker()._process_job(job_id)
+
+    async with sessions() as session:
+        job = await session.get(DownloadJob, job_id)
+        assert job is not None
+        assert job.status == "completed"
+        assert job.progress == 1.0
+        assert job.file_path is not None
+        output_path = Path(job.file_path)
+
+    output_probe = subprocess.run(
+        [
+            ffprobe,
+            "-v",
+            "error",
+            "-show_entries",
+            "stream=codec_type,codec_name",
+            "-of",
+            "json",
+            str(output_path),
+        ],
+        check=True,
+        capture_output=True,
+        text=True,
+    )
+    streams = json.loads(output_probe.stdout)["streams"]
+    assert len(streams) == 1
+    assert streams[0]["codec_type"] == "audio"
+    assert streams[0]["codec_name"] == audio_codec
+    assert output_path.suffix == f".{output_extension}"
+    assert not input_path.exists()
+    await engine.dispose()
+
+
+@pytest.mark.asyncio
+async def test_worker_creates_a_bounded_gif_from_an_uploaded_video(
+    tmp_path: Path,
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    ffmpeg = shutil.which("ffmpeg")
+    ffprobe = shutil.which("ffprobe")
+    if not ffmpeg or not ffprobe:
+        pytest.skip("FFmpeg and FFprobe are required for this integration test.")
+
+    engine, sessions = await _create_worker_database(tmp_path, monkeypatch)
+    storage_path = tmp_path / "storage"
+    monkeypatch.setattr("app.services.storage.settings.storage_path", str(storage_path))
+    monkeypatch.setattr(
+        "app.services.downloader.storage_disk_free_bytes",
+        lambda: 10_000_000_000,
+    )
+    job_id = str(uuid4())
+    input_path = transcode_input_path("user-1", job_id, "mp4")
+    input_path.parent.mkdir(parents=True, exist_ok=True)
+    subprocess.run(
+        [
+            ffmpeg,
+            "-y",
+            "-v",
+            "error",
+            "-f",
+            "lavfi",
+            "-i",
+            "testsrc=size=640x360:rate=30",
+            "-t",
+            "2",
+            "-c:v",
+            "libx264",
+            "-pix_fmt",
+            "yuv420p",
+            str(input_path),
+        ],
+        check=True,
+        capture_output=True,
+        text=True,
+    )
+    async with sessions() as session:
+        session.add(
+            DownloadJob(
+                id=job_id,
+                user_id="user-1",
+                source_url="",
+                title="Test clip",
+                creator="Uploaded video",
+                duration_sec=1,
+                destination=".",
+                filename="Test clip",
+                selection_json=json.dumps(
+                    {
+                        "mode": "video",
+                        "videoQuality": "GIF",
+                        "audioFormat": "best",
+                        "container": "gif",
+                        "operation": "gif-conversion",
+                        "sourceLibraryId": "lib_source",
+                        "startTimeSec": 0.25,
+                        "clipDurationSec": 1.0,
+                        "inputExtension": "mp4",
+                    }
+                ),
+                status="queued",
+                extension="gif",
+                kind="video",
+                quality_label="GIF · 12 fps · 480 px",
+            )
+        )
+        await session.commit()
+
+    await DownloadWorker()._process_job(job_id)
+
+    async with sessions() as session:
+        job = await session.get(DownloadJob, job_id)
+        assert job is not None
+        assert job.status == "completed"
+        assert job.progress == 1.0
+        assert job.file_path is not None
+        output_path = Path(job.file_path)
+
+    output_probe = subprocess.run(
+        [
+            ffprobe,
+            "-v",
+            "error",
+            "-count_frames",
+            "-select_streams",
+            "v:0",
+            "-show_entries",
+            "stream=codec_name,width,height,avg_frame_rate,nb_read_frames",
+            "-of",
+            "json",
+            str(output_path),
+        ],
+        check=True,
+        capture_output=True,
+        text=True,
+    )
+    stream = json.loads(output_probe.stdout)["streams"][0]
+    assert stream["codec_name"] == "gif"
+    assert (stream["width"], stream["height"]) == (480, 270)
+    assert int(stream["nb_read_frames"]) == 12
+    assert not input_path.exists()
+    await engine.dispose()
 
 
 @pytest.mark.asyncio

@@ -28,25 +28,18 @@ def test_root_endpoint() -> None:
     assert response.json()["service"] == "Astrid Downloader"
 
 
-@pytest.mark.parametrize(
-    "origin",
-    [
-        "https://media-dock.astrid-downloader.workers.dev",
-        "https://media-dock-astrid-downloader.workers.dev",
-    ],
-)
-def test_cors_preflight_allows_deployed_frontend(origin: str) -> None:
+def test_capacitor_android_origin_is_allowed() -> None:
     response = client.options(
-        "/api/v1/health",
+        "/api/v1/media/analyze",
         headers={
-            "Origin": origin,
-            "Access-Control-Request-Method": "GET",
-            "Access-Control-Request-Headers": "authorization,x-guest-token",
+            "Origin": "https://localhost",
+            "Access-Control-Request-Method": "POST",
+            "Access-Control-Request-Headers": "authorization,x-guest-token,content-type",
         },
     )
 
     assert response.status_code == 200
-    assert response.headers["access-control-allow-origin"] == origin
+    assert response.headers["access-control-allow-origin"] == "https://localhost"
 
 
 @pytest.mark.asyncio

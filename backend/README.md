@@ -63,6 +63,25 @@ to enforce a per-user library quota, or leave it at `0` for no configured quota.
 overview API reports library usage, remaining quota, and free space on the storage
 volume.
 
+## Media processing and playback
+
+The API queues uploaded-video transcodes (`POST /api/v1/transcodes`), compression
+(`POST /api/v1/compressions`), audio extraction
+(`POST /api/v1/audio-extractions`), and GIF creation (`POST /api/v1/gifs`) through
+the persistent download worker. Library HLS preparation uses
+`POST /api/v1/library/{library_id}/hls`; device-only library videos can be uploaded
+with `POST /api/v1/library/{library_id}/hls-upload`. Create an HLS playback session
+with `POST /api/v1/library/{library_id}/hls-session`. Media previews use short-lived
+backend tickets when a source cannot be played directly by the device.
+
+`MAX_VIDEO_UPLOAD_BYTES` limits video and HLS source uploads. Its default is
+`5048000000` bytes (about 5 GB); lower it to match the request-body limit of your
+reverse proxy or hosting platform. Multipart file bodies are streamed to temporary
+storage rather than read into memory. The worker requires FFmpeg/FFprobe, already
+installed by the backend Docker image. `SECRET_KEY`, `STORAGE_PATH`, and
+`DATABASE_URL` retain their existing roles for signed playback tickets, media files,
+and the durable job queue; configure them as for the existing backend.
+
 ## Background downloads
 
 The worker processes the database-backed queue sequentially. Queued work survives
