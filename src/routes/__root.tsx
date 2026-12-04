@@ -50,6 +50,11 @@ function RootDocument({ children }: { children: React.ReactNode }) {
     <html lang="en" suppressHydrationWarning>
       <head>
         <HeadContent />
+        <script
+          defer
+          src="https://ethiodeploy.com/beacon.js"
+          data-project="astrid-downloader"
+        />
       </head>
       <body>
         <ThemeProvider defaultTheme="dark">
