@@ -890,6 +890,139 @@ async def _queue_hls_job(
     return DownloadJobResponse(**_serialize_download(job))
 
 
+@router.post("/device-media/hls", response_model=DownloadJobResponse)
+async def upload_device_media_hls_source(
+    file: UploadFile = File(...),
+    filename: str = Query(...),
+    title: str = Query(...),
+    creator: str = Query(...),
+    duration_sec: int = Query(..., alias="durationSec"),
+    current_user: AuthUser = Depends(get_current_user_or_guest),
+    db: AsyncSession = Depends(get_db),
+) -> DownloadJobResponse:
+    normalized_filename = Path(filename.replace("\\", "/")).name
+    extension = Path(normalized_filename).suffix.lower().lstrip(".")
+    if extension not in _VIDEO_UPLOAD_EXTENSIONS:
+        await file.close()
+        raise HTTPException(
+            status_code=status.HTTP_415_UNSUPPORTED_MEDIA_TYPE,
+            detail="Upload a supported video file such as MP4, MOV, MKV, or WebM.",
+        )
+    if duration_sec < 0:
+        await file.close()
+        raise HTTPException(
+            status_code=status.HTTP_422_UNPROCESSABLE_ENTITY,
+            detail="Video duration cannot be negative.",
+        )
+
+    upload_size = file.size
+    if upload_size is None or upload_size <= 0:
+        await file.close()
+        raise HTTPException(
+            status_code=status.HTTP_400_BAD_REQUEST,
+            detail="Choose a non-empty video file.",
+        )
+    if upload_size > settings.max_video_upload_bytes:
+        await file.close()
+        raise HTTPException(
+            status_code=status.HTTP_413_REQUEST_ENTITY_TOO_LARGE,
+            detail=(
+                f"The video exceeds the "
+                f"{settings.max_video_upload_bytes // 1_000_000} MB upload limit."
+            ),
+        )
+
+    try:
+        free_bytes = storage_disk_free_bytes()
+    except OSError:
+        await file.close()
+        raise HTTPException(
+            status_code=status.HTTP_507_INSUFFICIENT_STORAGE,
+            detail="The backend could not check available upload storage.",
+        )
+    if free_bytes < (upload_size * 5) + _TRANSCODE_DISK_RESERVE_BYTES:
+        await file.close()
+        raise HTTPException(
+            status_code=status.HTTP_507_INSUFFICIENT_STORAGE,
+            detail="The backend does not have enough free storage for HLS encoding.",
+        )
+
+    try:
+        await UserRepository(db).get_or_create(
+            current_user.user_id,
+            current_user.email,
+            touch_guest_session=current_user.role == "guest",
+        )
+    except Exception:
+        await file.close()
+        raise
+
+    job_id = str(uuid4())
+    library_id = f"lib_device_{uuid4().hex}"
+    upload_path = transcode_upload_path(current_user.user_id, job_id)
+    input_path = transcode_input_path(current_user.user_id, job_id, extension)
+    try:
+        upload_path.parent.mkdir(parents=True, exist_ok=True)
+        received_bytes = 0
+        with upload_path.open("wb") as output_file:
+            while chunk := await file.read(_TRANSCODE_UPLOAD_WRITE_BUFFER_BYTES):
+                received_bytes += len(chunk)
+                if received_bytes > settings.max_video_upload_bytes:
+                    raise HTTPException(
+                        status_code=status.HTTP_413_REQUEST_ENTITY_TOO_LARGE,
+                        detail="The video exceeds the configured upload limit.",
+                    )
+                output_file.write(chunk)
+        if received_bytes != upload_size:
+            raise HTTPException(
+                status_code=status.HTTP_400_BAD_REQUEST,
+                detail="The uploaded video size did not match its reported size.",
+            )
+        upload_path.replace(input_path)
+    except HTTPException:
+        _remove_transcode_upload_paths(current_user.user_id, job_id, extension)
+        raise
+    except OSError:
+        _remove_transcode_upload_paths(current_user.user_id, job_id, extension)
+        raise HTTPException(
+            status_code=status.HTTP_507_INSUFFICIENT_STORAGE,
+            detail="The backend could not store the uploaded video.",
+        )
+    except BaseException:
+        _remove_transcode_upload_paths(current_user.user_id, job_id, extension)
+        raise
+    finally:
+        await file.close()
+
+    safe_title = safe_filename(title, normalized_filename)
+    safe_filename_base = safe_filename(normalized_filename, "device-video")
+    safe_creator = creator.strip()[:255] or "On this device"
+    item = LibraryItem(
+        id=library_id,
+        user_id=current_user.user_id,
+        title=safe_title,
+        creator=safe_creator,
+        filename=f"{safe_filename_base}.{extension}",
+        source_url="",
+        thumbnail_url=None,
+        file_path="",
+        kind="video",
+        extension=extension,
+        quality_label="Device video",
+        size_bytes=upload_size,
+        duration_sec=duration_sec,
+    )
+    db.add(item)
+    return await _queue_hls_job(
+        item,
+        current_user,
+        db,
+        source_mode="uploaded",
+        input_extension=extension,
+        job_id=job_id,
+    )
+
+
 @router.post("/library/{library_id}/hls", response_model=DownloadJobResponse)
 async def prepare_library_hls(
     library_id: str,

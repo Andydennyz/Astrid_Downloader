@@ -455,6 +455,57 @@ def test_device_gif_upload_queues_without_a_library_record(
     assert queued_ids == [payload["id"]]
 
 
+def test_device_media_hls_upload_creates_owned_job_and_staged_input(
+    api_client, tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    client, sessions, _ = api_client
+    monkeypatch.setattr(media_api.settings, "storage_path", str(tmp_path / "storage"))
+    monkeypatch.setattr(media_api, "storage_disk_free_bytes", lambda: 10_000_000_000)
+    queued_ids: list[str] = []
+
+    async def enqueue(job_id: str) -> None:
+        queued_ids.append(job_id)
+
+    monkeypatch.setattr(media_api, "queue_download_job", enqueue)
+    video_bytes = b"device-video"
+
+    response = client.post(
+        "/api/v1/device-media/hls",
+        params={
+            "filename": "phone-clip.mp4",
+            "title": "Phone clip",
+            "creator": "Device owner",
+            "durationSec": 18,
+        },
+        files={"file": ("phone-clip.mp4", video_bytes, "video/mp4")},
+    )
+
+    assert response.status_code == 200
+    job_payload = response.json()
+    selection = job_payload["request"]["selection"]
+    library_id = selection["sourceLibraryId"]
+    assert selection["operation"] == "hls-streaming"
+    assert selection["sourceMode"] == "uploaded"
+    assert selection["inputExtension"] == "mp4"
+    assert library_id.startswith("lib_device_")
+    assert queued_ids == [job_payload["id"]]
+
+    staged_input = transcode_input_path("user-1", job_payload["id"], "mp4")
+    assert staged_input.read_bytes() == video_bytes
+
+    async def verify_library_item() -> None:
+        async with sessions() as session:
+            item = await session.get(LibraryItem, library_id)
+            assert item is not None
+            assert item.user_id == "user-1"
+            assert item.filename == "phone-clip.mp4"
+            assert item.file_path == ""
+            assert item.size_bytes == len(video_bytes)
+            assert item.duration_sec == 18
+
+    asyncio.run(verify_library_item())
+
+
 def test_hls_upload_creates_private_playback_ticket_and_confines_assets(
     api_client, tmp_path: Path, monkeypatch: pytest.MonkeyPatch
 ) -> None:
