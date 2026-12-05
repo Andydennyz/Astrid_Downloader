@@ -128,6 +128,49 @@ def test_resolve_media_preview_prefers_a_progressive_muxed_stream(
     }
 
 
+def test_video_preview_prefers_android_compatible_mp4_over_higher_quality_webm(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    class FakeYoutubeDL:
+        def __init__(self, options: dict):
+            pass
+
+        def __enter__(self) -> "FakeYoutubeDL":
+            return self
+
+        def __exit__(self, *args: object) -> None:
+            return None
+
+        def extract_info(self, url: str, download: bool) -> dict:
+            return {
+                "formats": [
+                    {
+                        "url": "https://cdn.example/high-quality.webm",
+                        "protocol": "https",
+                        "ext": "webm",
+                        "height": 1080,
+                        "vcodec": "vp9",
+                        "acodec": "opus",
+                    },
+                    {
+                        "url": "https://cdn.example/compatible.mp4",
+                        "protocol": "https",
+                        "ext": "mp4",
+                        "height": 720,
+                        "vcodec": "avc1.64001f",
+                        "acodec": "mp4a.40.2",
+                    },
+                ]
+            }
+
+    monkeypatch.setattr("app.services.media_analyzer.yt_dlp.YoutubeDL", FakeYoutubeDL)
+
+    result = resolve_media_preview("https://youtube.com/watch?v=example", "video")
+
+    assert result["url"] == "https://cdn.example/compatible.mp4"
+    assert result["mimeType"] == "video/mp4"
+
+
 def test_resolve_media_preview_rejects_hls_only_sources(
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:

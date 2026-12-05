@@ -168,6 +168,34 @@ def test_video_transcode_upload_creates_a_persistent_conversion_job(
     ).read_bytes() == b"video-data"
 
 
+def test_video_transcode_upload_accepts_multipart_device_video(
+    api_client, tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    client, _, _ = api_client
+    monkeypatch.setattr(media_api.settings, "storage_path", str(tmp_path / "storage"))
+    monkeypatch.setattr(media_api, "storage_disk_free_bytes", lambda: 10_000_000_000)
+
+    async def enqueue(_: str) -> None:
+        return None
+
+    monkeypatch.setattr(media_api, "queue_download_job", enqueue)
+    response = client.post(
+        "/api/v1/transcodes",
+        headers={
+            "X-MediaDock-Target-Height": "720",
+            "X-MediaDock-Filename": quote("Holiday clip.mp4"),
+        },
+        files={"file": ("device-video", b"video-data", "video/mp4")},
+    )
+
+    assert response.status_code == 200
+    payload = response.json()
+    assert payload["request"]["selection"]["operation"] == "video-transcode"
+    assert transcode_input_path(
+        "user-1", payload["id"], "mp4"
+    ).read_bytes() == b"video-data"
+
+
 def test_video_compression_upload_creates_a_persistent_job(
     api_client, tmp_path: Path, monkeypatch: pytest.MonkeyPatch
 ) -> None:
@@ -398,7 +426,8 @@ def test_device_gif_upload_queues_without_a_library_record(
             "clipDurationSec": "3",
             "sourceDurationSec": "20",
         },
-        files={"file": ("phone-clip.mp4", video_bytes, "video/mp4")},
+        headers={"X-MediaDock-Filename": quote("phone-clip.mp4")},
+        files={"file": ("9", video_bytes, "video/mp4")},
     )
 
     assert response.status_code == 200
@@ -517,6 +546,72 @@ def test_hls_upload_creates_private_playback_ticket_and_confines_assets(
     assert client.get(
         f"/api/v1/hls/not-a-ticket/360p/segment_000.ts"
     ).status_code == 404
+
+
+def test_device_video_upload_creates_hls_job_and_persistent_library_record(
+    api_client, tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    client, sessions, _ = api_client
+    monkeypatch.setattr(media_api.settings, "storage_path", str(tmp_path / "storage"))
+    monkeypatch.setattr(media_api, "storage_disk_free_bytes", lambda: 10_000_000_000)
+    queued_ids: list[str] = []
+
+    async def enqueue(job_id: str) -> None:
+        queued_ids.append(job_id)
+
+    monkeypatch.setattr(media_api, "queue_download_job", enqueue)
+    response = client.post(
+        "/api/v1/device-media/hls",
+        params={
+            "filename": "Family trip.mp4",
+            "title": "Family trip",
+            "creator": "On this device",
+            "durationSec": "90",
+        },
+        files={"file": ("media", b"video-data", "video/mp4")},
+    )
+
+    assert response.status_code == 200
+    payload = response.json()
+    library_id = payload["request"]["selection"]["sourceLibraryId"]
+    assert payload["request"]["selection"]["operation"] == "hls-streaming"
+    assert payload["request"]["selection"]["sourceMode"] == "uploaded"
+    assert payload["request"]["filename"] == "Family trip.mp4"
+    assert queued_ids == [payload["id"]]
+    assert transcode_input_path(
+        "user-1", payload["id"], "mp4"
+    ).read_bytes() == b"video-data"
+
+    async def find_library_video() -> LibraryItem | None:
+        async with sessions() as session:
+            return await session.get(LibraryItem, library_id)
+
+    item = asyncio.run(find_library_video())
+    assert item is not None
+    assert item.title == "Family trip"
+    assert item.file_path == ""
+    assert item.duration_sec == 90
+
+    stream_root = hls_stream_path("user-1", library_id)
+    stream_root.mkdir(parents=True)
+    (stream_root / "master.m3u8").write_text(
+        "#EXTM3U\n#EXT-X-ENDLIST\n",
+        encoding="utf-8",
+    )
+
+    async def mark_job_completed() -> None:
+        async with sessions() as session:
+            job = await session.get(DownloadJob, payload["id"])
+            assert job is not None
+            job.status = "completed"
+            await session.commit()
+
+    asyncio.run(mark_job_completed())
+    playback_response = client.post(
+        f"/api/v1/library/{library_id}/hls-session"
+    )
+    assert playback_response.status_code == 200
+    assert playback_response.json()["ticket"]
 
 
 def test_audio_extraction_rejects_an_unsupported_output_format(api_client) -> None:

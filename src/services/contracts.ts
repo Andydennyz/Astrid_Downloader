@@ -12,6 +12,7 @@ import type {
   MediaPlaybackSource,
   OverviewStats,
   UrlValidation,
+  VideoUploadSource,
 } from "./types.ts";
 
 /**
@@ -71,7 +72,7 @@ export type DownloadService = {
 
 export type VideoTranscodeService = {
   upload: (
-    file: File,
+    file: VideoUploadSource,
     targetHeight: 360 | 480 | 720 | 1080,
     onProgress: (progress: number) => void,
   ) => Promise<DownloadJob>;
@@ -79,14 +80,14 @@ export type VideoTranscodeService = {
 
 export type VideoCompressionService = {
   upload: (
-    file: File,
+    file: VideoUploadSource,
     onProgress: (progress: number) => void,
   ) => Promise<DownloadJob>;
 };
 
 export type AudioExtractionService = {
   upload: (
-    file: File,
+    file: VideoUploadSource,
     outputFormat: AudioExtractionFormat,
     onProgress: (progress: number) => void,
   ) => Promise<DownloadJob>;
@@ -114,6 +115,18 @@ export type LibraryService = {
   /** Prepares an adaptive HLS stream from a backend or device library video. */
   prepareHls: (
     item: Pick<LibraryItem, "id" | "filename" | "filePath">,
+    onProgress: (progress: number) => void,
+  ) => Promise<DownloadJob>;
+  /** Uploads a MediaStore video and queues HLS preparation for it. */
+  prepareHlsFromDevice: (
+    item: {
+      id: string;
+      uri: string;
+      filename: string;
+      title: string;
+      creator: string;
+      durationSec: number;
+    },
     onProgress: (progress: number) => void,
   ) => Promise<DownloadJob>;
   /** Creates a private, short-lived playback source for a prepared HLS stream. */

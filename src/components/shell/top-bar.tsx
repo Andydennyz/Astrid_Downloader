@@ -71,11 +71,11 @@ export default function TopBar({
       <Button
         variant="ghost"
         size="icon"
-        className="lg:hidden"
+        className="size-11 lg:hidden"
         aria-label="Open navigation"
         onClick={onOpenMobileNav}
       >
-        <Menu />
+        <Menu className="size-6" />
       </Button>
       <div className="min-w-0 flex-1 md:flex-none md:w-56">
         <h1 className="truncate font-display text-[17px] font-semibold tracking-tight">

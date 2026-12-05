@@ -1,4 +1,10 @@
-import { cleanup, fireEvent, render, screen } from "@testing-library/react";
+import {
+  act,
+  cleanup,
+  fireEvent,
+  render,
+  screen,
+} from "@testing-library/react";
 import { afterEach, describe, expect, it, vi } from "vitest";
 import { NetworkStatusContext } from "@/components/providers/network-status-context.ts";
 import { NetworkStatusProvider } from "@/components/providers/network-status.tsx";
@@ -6,6 +12,7 @@ import { BackendStatus, OfflineNotice } from "./backend-status.tsx";
 
 afterEach(() => {
   cleanup();
+  vi.useRealTimers();
   vi.unstubAllGlobals();
 });
 
@@ -101,5 +108,54 @@ describe("network status indicators", () => {
       screen.getByText(/backend is temporarily unavailable/i),
     ).toBeVisible();
     expect(screen.queryByText(/You’re offline/)).not.toBeInTheDocument();
+  });
+
+  it("counts down the estimated wake window and keeps checking at zero", async () => {
+    vi.useFakeTimers();
+    vi.setSystemTime(new Date("2026-12-04T17:00:00Z"));
+    const fetchMock = vi
+      .fn()
+      .mockResolvedValue(new Response(null, { status: 503 }));
+    vi.stubGlobal("fetch", fetchMock);
+
+    render(
+      <NetworkStatusProvider>
+        <BackendStatus />
+        <OfflineNotice />
+      </NetworkStatusProvider>,
+    );
+
+    await act(async () => {
+      await Promise.resolve();
+      await Promise.resolve();
+    });
+
+    expect(screen.getByText("Waking 01:00")).toBeVisible();
+    expect(screen.getByText(/Estimated startup window: 01:00\./)).toBeVisible();
+
+    await act(async () => {
+      await vi.advanceTimersByTimeAsync(60_000);
+    });
+
+    expect(screen.getByText("Checking")).toBeVisible();
+    expect(
+      screen.getByText(/estimated startup window has elapsed/i),
+    ).toBeVisible();
+    expect(
+      screen.getByRole("status", { name: "Backend waking" }),
+    ).toBeVisible();
+
+    fetchMock.mockResolvedValue(new Response(null, { status: 200 }));
+    await act(async () => {
+      await vi.advanceTimersByTimeAsync(5_000);
+    });
+
+    expect(
+      screen.getByRole("status", { name: "Backend connected" }),
+    ).toBeVisible();
+    expect(screen.getByText("Online")).toBeVisible();
+    expect(
+      screen.queryByText(/backend is temporarily unavailable/i),
+    ).not.toBeInTheDocument();
   });
 });

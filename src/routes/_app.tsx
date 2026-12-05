@@ -172,7 +172,7 @@ function AppLayoutShell({
         <OfflineNotice />
         <main className="relative flex min-w-0 flex-1 overflow-hidden">
           <div
-            className={`relative min-w-0 flex-1 overflow-y-auto ${
+            className={`relative min-w-0 flex-1 overflow-y-auto overscroll-y-contain ${
               audioPlayerActive ? "pb-72" : ""
             }`}
           >

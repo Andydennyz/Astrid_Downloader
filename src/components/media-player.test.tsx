@@ -19,6 +19,13 @@ const nativePlayback = vi.hoisted(() => ({
   listener: null as ((event: NativeMediaActionEvent) => void) | null,
 }));
 
+const hlsEngine = vi.hoisted(() => ({
+  destroy: vi.fn(),
+  handlers: new Map<string, (...args: unknown[]) => void>(),
+  isSupported: vi.fn(() => true),
+  loadSource: vi.fn(),
+}));
+
 vi.mock("@/services/native-background-playback.ts", () => ({
   addNativePlaybackListener: nativePlayback.addListener,
   getNativeMediaVolume: nativePlayback.getVolume,
@@ -26,6 +33,30 @@ vi.mock("@/services/native-background-playback.ts", () => ({
   updateNativePlayback: nativePlayback.update,
   stopNativePlayback: nativePlayback.stop,
 }));
+
+vi.mock("hls.js", () => {
+  const events = {
+    MEDIA_ATTACHED: "mediaAttached",
+    ERROR: "error",
+  };
+  class MockHls {
+    static Events = events;
+    static isSupported = hlsEngine.isSupported;
+
+    on(event: string, handler: (...args: unknown[]) => void) {
+      hlsEngine.handlers.set(event, handler);
+    }
+
+    attachMedia() {
+      hlsEngine.handlers.get(events.MEDIA_ATTACHED)?.();
+    }
+
+    loadSource = hlsEngine.loadSource;
+    destroy = hlsEngine.destroy;
+  }
+
+  return { default: MockHls };
+});
 
 import MediaPlayer from "./media-player.tsx";
 import {
@@ -51,6 +82,12 @@ const audioSource = {
   playbackId: "audio-track-1",
 };
 
+const hlsVideoSource = {
+  ...source,
+  url: "https://cdn.example/live.m3u8",
+  isHls: true,
+};
+
 function stageFor(video: HTMLVideoElement): HTMLElement {
   const stage = video.parentElement;
   if (!stage) throw new Error("Expected the video player stage.");
@@ -72,6 +109,8 @@ function stageFor(video: HTMLVideoElement): HTMLElement {
 describe("MediaPlayer resume playback", () => {
   beforeEach(() => {
     vi.clearAllMocks();
+    hlsEngine.handlers.clear();
+    hlsEngine.isSupported.mockReturnValue(true);
     window.localStorage.clear();
     nativePlayback.listener = null;
     nativePlayback.update.mockResolvedValue(undefined);
@@ -234,6 +273,74 @@ describe("MediaPlayer resume playback", () => {
     fireEvent(video, new Event("canplay"));
 
     expect(play).toHaveBeenCalledOnce();
+  });
+
+  it("falls back from audio-only Android HLS to native video playback", async () => {
+    vi.spyOn(Capacitor, "getPlatform").mockReturnValue("android");
+    vi.spyOn(HTMLMediaElement.prototype, "canPlayType").mockReturnValue(
+      "maybe",
+    );
+    render(<MediaPlayer source={hlsVideoSource} />);
+    const video = screen.getByLabelText("Test video") as HTMLVideoElement;
+
+    await waitFor(() => {
+      expect(hlsEngine.loadSource).toHaveBeenCalledWith(hlsVideoSource.url);
+    });
+
+    Object.defineProperty(video, "paused", {
+      configurable: true,
+      value: false,
+    });
+    vi.useFakeTimers();
+    fireEvent.playing(video);
+    await act(async () => {
+      await vi.advanceTimersByTimeAsync(5_000);
+    });
+
+    expect(hlsEngine.destroy).toHaveBeenCalled();
+    expect(video).toHaveAttribute("src", hlsVideoSource.url);
+
+    fireEvent.playing(video);
+    await act(async () => {
+      await vi.advanceTimersByTimeAsync(5_000);
+    });
+
+    expect(video.pause).toHaveBeenCalled();
+    expect(screen.getByRole("alert")).toHaveTextContent(
+      "This stream is playing audio but has no video track available to this device.",
+    );
+  });
+
+  it("keeps Android HLS playback when video frames are available", async () => {
+    vi.spyOn(Capacitor, "getPlatform").mockReturnValue("android");
+    vi.spyOn(HTMLMediaElement.prototype, "canPlayType").mockReturnValue(
+      "maybe",
+    );
+    render(<MediaPlayer source={hlsVideoSource} />);
+    const video = screen.getByLabelText("Test video") as HTMLVideoElement;
+
+    await waitFor(() => {
+      expect(hlsEngine.loadSource).toHaveBeenCalledWith(hlsVideoSource.url);
+    });
+
+    Object.defineProperties(video, {
+      paused: { configurable: true, value: false },
+      videoWidth: { configurable: true, value: 1280 },
+      videoHeight: { configurable: true, value: 720 },
+    });
+    vi.useFakeTimers();
+    fireEvent.playing(video);
+    await act(async () => {
+      await vi.advanceTimersByTimeAsync(5_000);
+    });
+
+    expect(hlsEngine.destroy).not.toHaveBeenCalled();
+    expect(video).not.toHaveAttribute("src", hlsVideoSource.url);
+    expect(
+      screen.queryByText(
+        "This stream is playing audio but has no video track available to this device.",
+      ),
+    ).toBeNull();
   });
 
   it("hides idle controls after 3.5 seconds and reveals them on touch", () => {

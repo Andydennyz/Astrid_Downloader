@@ -8,7 +8,7 @@ import {
   Trash2,
 } from "lucide-react";
 import { PageContainer, Panel, PanelHeader } from "@/components/layout.tsx";
-import MediaPlayer from "@/components/media-player.tsx";
+import MediaPlayerDialog from "@/components/media-player-dialog.tsx";
 import { Button } from "@/components/ui/button.tsx";
 import {
   normalizeM3UUrl,
@@ -77,7 +77,7 @@ function PlaylistArtwork({
   );
 }
 
-function PlaylistsPage() {
+export function PlaylistsPage() {
   const [playlists, setPlaylists] = useState<SavedPlaylist[]>([]);
   const [url, setUrl] = useState("");
   const [tab, setTab] = useState<PlaylistTab>("added");
@@ -489,25 +489,10 @@ function PlaylistsPage() {
       )}
 
       {playing && (
-        <Panel>
-          <PanelHeader
-            title={playing.title}
-            description="Playlist stream"
-            action={
-              <Button
-                type="button"
-                variant="ghost"
-                size="sm"
-                onClick={() => setPlaying(null)}
-              >
-                Close player
-              </Button>
-            }
-          />
-          <div className="px-5 pb-5">
-            <MediaPlayer source={playing} />
-          </div>
-        </Panel>
+        <MediaPlayerDialog
+          source={playing}
+          onClose={() => setPlaying(null)}
+        />
       )}
     </PageContainer>
   );

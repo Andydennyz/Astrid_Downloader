@@ -195,7 +195,13 @@ describe("HTTP service authentication", () => {
     const onProgress = vi.fn();
     const services = createHttpServices();
 
-    const job = await services.videoTranscodes.upload(file, 720, onProgress);
+    const source = {
+      kind: "file" as const,
+      file,
+      filename: file.name,
+      sizeBytes: file.size,
+    };
+    const job = await services.videoTranscodes.upload(source, 720, onProgress);
     const xhrInstance = MockXhr.latest;
     if (!xhrInstance)
       throw new Error("The video upload did not create an XHR.");
@@ -211,7 +217,7 @@ describe("HTTP service authentication", () => {
     expect(xhrInstance.body).toBe(file);
     expect(onProgress).toHaveBeenCalledWith(1);
 
-    await services.videoCompressions.upload(file, onProgress);
+    await services.videoCompressions.upload(source, onProgress);
     const compressionXhr = MockXhr.latest;
     if (!compressionXhr)
       throw new Error("The video compression upload did not create an XHR.");
@@ -225,7 +231,7 @@ describe("HTTP service authentication", () => {
     });
     expect(compressionXhr.body).toBe(file);
 
-    await services.audioExtractions.upload(file, "ogg", onProgress);
+    await services.audioExtractions.upload(source, "ogg", onProgress);
     const audioXhr = MockXhr.latest;
     if (!audioXhr)
       throw new Error("The audio extraction upload did not create an XHR.");
@@ -239,6 +245,47 @@ describe("HTTP service authentication", () => {
       "X-Guest-Token": "guest-token",
     });
     expect(audioXhr.body).toBe(file);
+  });
+
+  it("uploads a device URI as multipart without loading the video into JavaScript", async () => {
+    vi.spyOn(Capacitor, "getPlatform").mockReturnValue("android");
+    getSupabaseSession.mockResolvedValue(null);
+    getGuestToken.mockReturnValue("guest-token");
+    addListener.mockResolvedValue({ remove: vi.fn() });
+    uploadFile.mockResolvedValue({
+      responseCode: 200,
+      response: JSON.stringify({
+        id: "job-native",
+        request: { selection: { operation: "video-transcode" } },
+      }),
+    });
+
+    const services = createHttpServices();
+    const job = await services.videoTranscodes.upload(
+      {
+        kind: "device",
+        uri: "content://media/external/video/42",
+        filename: "Phone clip.mp4",
+        sizeBytes: 1234,
+      },
+      480,
+      vi.fn(),
+    );
+
+    expect(job.id).toBe("job-native");
+    expect(uploadFile).toHaveBeenCalledWith(
+      expect.objectContaining({
+        url: "/api/v1/transcodes",
+        path: "content://media/external/video/42",
+        fileKey: "file",
+        progress: true,
+        headers: expect.objectContaining({
+          "X-MediaDock-Target-Height": "480",
+          "X-MediaDock-Filename": "Phone%20clip.mp4",
+          "X-Guest-Token": "guest-token",
+        }),
+      }),
+    );
   });
 
   it("re-uploads a device-only video with guest auth for thumbnail generation", async () => {
@@ -326,8 +373,8 @@ describe("HTTP service authentication", () => {
     });
     expect(uploadFile).toHaveBeenCalledWith(
       expect.objectContaining({
-        url: "/api/v1/library/lib-video-1/gifs",
-        params: { startTimeSec: "2.5", clipDurationSec: "4" },
+        url: "/api/v1/library/lib-video-1/gifs?startTimeSec=2.5&clipDurationSec=4",
+        params: {},
         path: "content://media/external/video/media/7",
         fileKey: "file",
         headers: { "X-Guest-Token": "guest-token" },
@@ -368,16 +415,53 @@ describe("HTTP service authentication", () => {
     expect(job).toMatchObject({ id: "job-device-gif", extension: "gif" });
     expect(uploadFile).toHaveBeenCalledWith(
       expect.objectContaining({
-        url: "/api/v1/gifs",
-        params: {
-          startTimeSec: "4",
-          clipDurationSec: "2.5",
-          sourceDurationSec: "32",
-        },
+        url: "/api/v1/gifs?startTimeSec=4&clipDurationSec=2.5&sourceDurationSec=32",
+        params: {},
         path: "content://media/external/video/media/9",
         fileKey: "file",
-        headers: { "X-Guest-Token": "guest-token" },
+        headers: {
+          "X-Guest-Token": "guest-token",
+          "X-MediaDock-Filename": "Phone%20clip.mp4",
+        },
       }),
+    );
+  });
+
+  it("formats structured GIF upload validation errors", async () => {
+    vi.spyOn(Capacitor, "getPlatform").mockReturnValue("android");
+    getGuestToken.mockReturnValue("guest-token");
+    addListener.mockResolvedValue({ remove: vi.fn() });
+    uploadFile.mockRejectedValue({
+      data: {
+        httpStatus: 422,
+        body: JSON.stringify({
+          detail: [
+            {
+              loc: ["query", "startTimeSec"],
+              msg: "Field required",
+            },
+            {
+              loc: ["query", "clipDurationSec"],
+              msg: "Field required",
+            },
+          ],
+        }),
+      },
+    });
+
+    await expect(
+      createHttpServices().library.createGifFromDevice(
+        {
+          uri: "content://media/external/video/media/9",
+          filename: "Phone clip.mp4",
+          durationSec: 32,
+        },
+        4,
+        2.5,
+        vi.fn(),
+      ),
+    ).rejects.toThrow(
+      "query.startTimeSec: Field required; query.clipDurationSec: Field required",
     );
   });
 
@@ -425,6 +509,88 @@ describe("HTTP service authentication", () => {
         headers: { "X-Guest-Token": "guest-token" },
       }),
     );
+  });
+
+  it("uploads a MediaStore video to create a device HLS stream", async () => {
+    vi.spyOn(Capacitor, "getPlatform").mockReturnValue("android");
+    getGuestToken.mockReturnValue("guest-token");
+    addListener.mockResolvedValue({ remove: vi.fn() });
+    uploadFile.mockResolvedValue({
+      responseCode: "200",
+      response: JSON.stringify({
+        id: "job-device-hls",
+        extension: "m3u8",
+        kind: "video",
+        qualityLabel: "Adaptive HLS",
+        status: "queued",
+        request: {
+          selection: {
+            operation: "hls-streaming",
+            sourceLibraryId: "lib-device-42",
+          },
+        },
+      }),
+    });
+
+    const job = await createHttpServices().library.prepareHlsFromDevice(
+      {
+        id: "video:42",
+        uri: "content://media/external/video/42",
+        filename: "Family trip.mp4",
+        title: "Family trip",
+        creator: "On this device",
+        durationSec: 90,
+      },
+      vi.fn(),
+    );
+
+    expect(job.request.selection.sourceLibraryId).toBe("lib-device-42");
+    expect(uploadFile).toHaveBeenCalledWith(
+      expect.objectContaining({
+        url: "/api/v1/device-media/hls",
+        path: "content://media/external/video/42",
+        fileKey: "file",
+        progress: true,
+        params: {
+          filename: "Family trip.mp4",
+          title: "Family trip",
+          creator: "On this device",
+          durationSec: "90",
+        },
+        headers: { "X-Guest-Token": "guest-token" },
+      }),
+    );
+  });
+
+  it("explains when the backend does not provide device-storage HLS uploads", async () => {
+    vi.spyOn(Capacitor, "getPlatform").mockReturnValue("android");
+    getGuestToken.mockReturnValue("guest-token");
+    addListener.mockResolvedValue({ remove: vi.fn() });
+    uploadFile.mockRejectedValue({
+      data: {
+        httpStatus: 404,
+        body: JSON.stringify({ detail: "Not Found" }),
+      },
+    });
+
+    await expect(
+      createHttpServices().library.prepareHlsFromDevice(
+        {
+          id: "video:42",
+          uri: "content://media/external/video/42",
+          filename: "Family trip.mp4",
+          title: "Family trip",
+          creator: "On this device",
+          durationSec: 90,
+        },
+        vi.fn(),
+      ),
+    ).rejects.toMatchObject({
+      code: "NOT_FOUND",
+      message: expect.stringContaining(
+        "Deploy the backend version with POST /api/v1/device-media/hls",
+      ),
+    });
   });
 
   it("prepares backend-stored HLS directly and opens a private playback URL", async () => {
@@ -1108,10 +1274,7 @@ describe("HTTP service authentication", () => {
     );
 
     await expect(
-      createHttpServices().fileSystem.openFile(
-        "library-1",
-        "missing.mp3",
-      ),
+      createHttpServices().fileSystem.openFile("library-1", "missing.mp3"),
     ).rejects.toMatchObject({
       code: "NOT_FOUND",
       message: "This media file is not saved on this device.",

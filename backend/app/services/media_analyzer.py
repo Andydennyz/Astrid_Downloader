@@ -203,9 +203,19 @@ def resolve_media_preview(url: str, kind: str) -> dict[str, Any]:
         candidates.append(entry)
 
     if candidates:
-        def preview_quality(entry: dict[str, Any]) -> tuple[bool | int, float]:
+        def preview_quality(
+            entry: dict[str, Any],
+        ) -> tuple[bool, bool, bool, int, float] | tuple[bool, float]:
             if kind == "video":
+                extension = str(entry.get("ext") or "").lower()
+                video_codec = str(entry.get("vcodec") or "").lower()
+                audio_codec = str(entry.get("acodec") or "").lower()
                 return (
+                    extension == "mp4"
+                    and video_codec.startswith("avc1")
+                    and audio_codec.startswith("mp4a"),
+                    extension == "mp4",
+                    video_codec.startswith("avc1"),
                     int(entry.get("height") or 0),
                     float(entry.get("tbr") or 0),
                 )

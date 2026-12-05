@@ -32,7 +32,7 @@ function NavLink({
       to={item.to}
       onClick={onNavigate}
       className={cn(
-        "group relative flex h-9 cursor-pointer items-center gap-3 rounded-lg px-2.5 text-[13px] font-medium transition-all duration-200 hover:-translate-x-0.5 hover:bg-sidebar-accent/80",
+        "group relative flex h-12 cursor-pointer items-center gap-3 rounded-lg px-3 text-base font-medium transition-colors duration-100 hover:bg-sidebar-accent/80",
         active
           ? "bg-sidebar-accent text-sidebar-accent-foreground shadow-[inset_0_0_0_1px_rgba(255,255,255,0.03)]"
           : "text-sidebar-foreground/65 hover:text-sidebar-foreground",
@@ -48,7 +48,7 @@ function NavLink({
       )}
       <Icon
         className={cn(
-          "size-[17px] shrink-0 transition-colors",
+          "size-5 shrink-0 transition-colors",
           active ? "text-primary" : "group-hover:text-sidebar-foreground",
         )}
       />
@@ -56,9 +56,9 @@ function NavLink({
       {badge !== undefined && badge > 0 && (
         <span
           className={cn(
-            "grid h-[18px] min-w-[18px] place-items-center rounded-full bg-primary px-1 text-[10px] font-bold text-primary-foreground tabular-nums",
+            "grid h-5 min-w-5 place-items-center rounded-full bg-primary px-1 text-[11px] font-bold text-primary-foreground tabular-nums",
             collapsed
-              ? "absolute top-0.5 right-0.5 h-3.5 min-w-3.5 text-[9px]"
+              ? "absolute top-0.5 right-0.5 h-4 min-w-4 text-[10px]"
               : "ml-auto",
           )}
         >
@@ -91,9 +91,9 @@ export function SidebarNav({
   return (
     <nav className="flex flex-1 flex-col gap-5 overflow-y-auto px-3 py-2">
       {NAV_SECTIONS.map((section) => (
-        <div key={section.label} className="flex flex-col gap-0.5">
+        <div key={section.label} className="flex flex-col gap-1">
           {!collapsed ? (
-            <div className="px-2.5 pb-1.5 text-[10px] font-semibold tracking-[0.16em] text-sidebar-foreground/40 uppercase">
+            <div className="px-2.5 pb-1.5 text-xs font-semibold tracking-[0.14em] text-sidebar-foreground/40 uppercase">
               {section.label}
             </div>
           ) : (
@@ -111,7 +111,7 @@ export function SidebarNav({
           ))}
         </div>
       ))}
-      <div className="mt-auto flex flex-col gap-0.5">
+      <div className="mt-auto flex flex-col gap-1">
         <NavLink
           item={SETTINGS_NAV}
           collapsed={collapsed}
@@ -134,7 +134,7 @@ function StorageMeter({ collapsed }: { collapsed: boolean }) {
         <TooltipTrigger
           render={
             <div className="mx-auto grid size-9 place-items-center rounded-lg text-sidebar-foreground/60">
-              <HardDrive className="size-4" />
+              <HardDrive className="size-5" />
             </div>
           }
         />
@@ -144,11 +144,11 @@ function StorageMeter({ collapsed }: { collapsed: boolean }) {
   }
   return (
     <div className="rounded-xl border border-sidebar-border bg-sidebar-accent/40 p-3">
-      <div className="flex items-center gap-2 text-xs font-medium">
-        <HardDrive className="size-3.5 text-accent" />
+      <div className="flex items-center gap-2 text-sm font-medium">
+        <HardDrive className="size-4 text-accent" />
         Device media
       </div>
-      <div className="mt-2 text-[11px] text-sidebar-foreground/55">
+      <div className="mt-2 text-xs text-sidebar-foreground/55">
         {libraryQuery.isLoading ? "Checking stored media…" : description}
       </div>
     </div>
@@ -183,9 +183,9 @@ export default function AppSidebar({
             type="button"
             onClick={onToggle}
             aria-label="Collapse sidebar"
-            className="grid size-7 cursor-pointer place-items-center rounded-md text-sidebar-foreground/50 transition-colors hover:bg-sidebar-accent hover:text-sidebar-foreground"
+            className="grid size-9 cursor-pointer place-items-center rounded-md text-sidebar-foreground/50 transition-colors hover:bg-sidebar-accent hover:text-sidebar-foreground"
           >
-            <PanelLeftClose className="size-4" />
+            <PanelLeftClose className="size-5" />
           </button>
         )}
       </div>
@@ -200,9 +200,9 @@ export default function AppSidebar({
                   type="button"
                   onClick={onToggle}
                   aria-label="Expand sidebar"
-                  className="mx-auto grid size-9 cursor-pointer place-items-center rounded-lg text-sidebar-foreground/60 transition-colors hover:bg-sidebar-accent hover:text-sidebar-foreground"
+                  className="mx-auto grid size-11 cursor-pointer place-items-center rounded-lg text-sidebar-foreground/60 transition-colors hover:bg-sidebar-accent hover:text-sidebar-foreground"
                 >
-                  <PanelLeftOpen className="size-4" />
+                  <PanelLeftOpen className="size-5" />
                 </button>
               }
             />

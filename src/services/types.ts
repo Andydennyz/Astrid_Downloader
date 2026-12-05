@@ -31,6 +31,20 @@ export type VideoQuality =
 export type AudioFormat = "best" | "mp3" | "m4a" | "wav" | "flac";
 export type AudioExtractionFormat = "mp3" | "aac" | "wav" | "flac" | "ogg";
 
+export type VideoUploadSource =
+  | {
+      kind: "file";
+      file: File;
+      filename: string;
+      sizeBytes: number;
+    }
+  | {
+      kind: "device";
+      uri: string;
+      filename: string;
+      sizeBytes: number;
+    };
+
 export type DownloadMode = "video+audio" | "video" | "audio";
 
 export type ContainerPreference = "mp4" | "webm";

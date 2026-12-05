@@ -57,6 +57,12 @@ export function createMockLibraryService(): LibraryService {
         "HLS streaming requires the online backend.",
       );
     },
+    async prepareHlsFromDevice() {
+      throw new ServiceError(
+        "UNAVAILABLE",
+        "HLS streaming requires the online backend.",
+      );
+    },
     async getHlsPlaybackSource() {
       throw new ServiceError(
         "UNAVAILABLE",

@@ -1158,6 +1158,15 @@ export default function MediaPlayer({
     if (!player) return undefined;
     let active = true;
     let hls: import("hls.js").default | undefined;
+    let usingNativeHls = false;
+    let videoTrackTimeout: number | undefined;
+    const videoPlayer =
+      isAndroid && source.isHls && source.element === "video"
+        ? videoRef.current
+        : null;
+    const canPlayNativeHls = Boolean(
+      player.canPlayType("application/vnd.apple.mpegurl"),
+    );
     setError(null);
     setIsPlaying(false);
     setFramePoster(null);
@@ -1174,20 +1183,73 @@ export default function MediaPlayer({
       player.load();
     };
 
+    const fallbackToNativeHls = () => {
+      if (
+        !active ||
+        !source.isHls ||
+        !canPlayNativeHls ||
+        usingNativeHls
+      ) {
+        return false;
+      }
+      usingNativeHls = true;
+      hls?.destroy();
+      hls = undefined;
+      player.pause();
+      player.removeAttribute("src");
+      player.load();
+      player.src = source.url;
+      player.load();
+      return true;
+    };
+
+    const checkForVideoTrack = () => {
+      if (videoTrackTimeout !== undefined) {
+        window.clearTimeout(videoTrackTimeout);
+      }
+      videoTrackTimeout = window.setTimeout(() => {
+        if (!active || !videoPlayer || videoPlayer.paused) return;
+        if (videoPlayer.videoWidth > 0 && videoPlayer.videoHeight > 0) return;
+        if (isAndroid && fallbackToNativeHls()) return;
+        videoPlayer.pause();
+        setError(
+          "This stream is playing audio but has no video track available to this device.",
+        );
+      }, 5_000);
+    };
+
+    videoPlayer?.addEventListener("playing", checkForVideoTrack);
+
     if (!source.isHls || source.element === "audio") {
       player.src = source.url;
-      return clearPlayer;
+      return () => {
+        videoPlayer?.removeEventListener("playing", checkForVideoTrack);
+        if (videoTrackTimeout !== undefined) {
+          window.clearTimeout(videoTrackTimeout);
+        }
+        clearPlayer();
+      };
     }
 
-    if (player.canPlayType("application/vnd.apple.mpegurl")) {
+    if (canPlayNativeHls && !isAndroid) {
       player.src = source.url;
-      return clearPlayer;
+      return () => {
+        videoPlayer?.removeEventListener("playing", checkForVideoTrack);
+        if (videoTrackTimeout !== undefined) {
+          window.clearTimeout(videoTrackTimeout);
+        }
+        clearPlayer();
+      };
     }
 
     void import("hls.js")
       .then(({ default: Hls }) => {
         if (!active) return;
         if (!Hls.isSupported()) {
+          if (canPlayNativeHls) {
+            fallbackToNativeHls();
+            return;
+          }
           setError("This device cannot play HLS/M3U8 streams in the browser.");
           return;
         }
@@ -1196,6 +1258,7 @@ export default function MediaPlayer({
         hls.on(Hls.Events.MEDIA_ATTACHED, () => hls?.loadSource(source.url));
         hls.on(Hls.Events.ERROR, (_event, data) => {
           if (!active || !data.fatal) return;
+          if (isAndroid && fallbackToNativeHls()) return;
           setError(
             "The stream could not be loaded. Check the URL, internet connection, and whether the stream allows cross-origin playback.",
           );
@@ -1204,13 +1267,19 @@ export default function MediaPlayer({
         hls.attachMedia(player);
       })
       .catch(() => {
-        if (active) {
-          setError("The HLS playback engine could not be loaded.");
-        }
+        if (!active) return;
+        if (isAndroid && fallbackToNativeHls()) return;
+        setError("The HLS playback engine could not be loaded.");
       });
 
-    return clearPlayer;
-  }, [positionKey, saveCurrentPosition, source]);
+    return () => {
+      videoPlayer?.removeEventListener("playing", checkForVideoTrack);
+      if (videoTrackTimeout !== undefined) {
+        window.clearTimeout(videoTrackTimeout);
+      }
+      clearPlayer();
+    };
+  }, [isAndroid, positionKey, saveCurrentPosition, source]);
 
   useEffect(() => {
     const handleFullscreenChange = () => {

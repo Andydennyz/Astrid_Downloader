@@ -1,12 +1,17 @@
 import { useMemo, useState } from "react";
 import { createFileRoute } from "@tanstack/react-router";
 import { Capacitor } from "@capacitor/core";
-import { CheckCircle2, CircleAlert, Image, LoaderCircle } from "lucide-react";
+import {
+  CheckCircle2,
+  CircleAlert,
+  Image,
+  LoaderCircle,
+} from "lucide-react";
 import { Badge } from "@/components/ui/badge.tsx";
 import { Button } from "@/components/ui/button.tsx";
 import { PageContainer, Panel, PanelHeader } from "@/components/layout.tsx";
 import { useDownloads } from "@/hooks/use-downloads.ts";
-import { formatBytes, formatDuration, STATUS_LABEL } from "@/lib/format.ts";
+import { formatBytes, STATUS_LABEL } from "@/lib/format.ts";
 import {
   MAX_MEDIA_UPLOAD_BYTES,
   MAX_MEDIA_UPLOAD_LABEL,
@@ -14,6 +19,7 @@ import {
 import { useLibrary } from "@/hooks/use-media-data.ts";
 import { errorMessage } from "@/services/errors.ts";
 import { getServices, type DownloadJob } from "@/services/index.ts";
+import { VideoCardGrid } from "@/components/media/video-picker.tsx";
 import {
   listDeviceMedia,
   requestDeviceMediaAccess,
@@ -202,26 +208,36 @@ function GifMakerPage() {
           description="Choose a video from MediaDock or device storage, then select a segment. GIFs are limited to 12 fps and 480 px wide."
         />
         <div className="space-y-5 px-5 pb-5">
-          <label className="block space-y-2 text-sm font-medium">
-            Video source
-            <select
-              value={videoSource}
-              onChange={(event) => {
-                const nextSource = event.currentTarget.value as
-                  "library" | "device";
-                setVideoSource(nextSource);
-                setSelectedItemId("");
-                if (nextSource === "device" && deviceVideos.length === 0) {
-                  void loadDeviceVideos();
-                }
-              }}
-              disabled={uploading}
-              className="h-11 w-full rounded-xl border border-border bg-background px-3 text-sm focus:border-primary"
-            >
-              <option value="library">MediaDock downloads</option>
-              {isAndroid && <option value="device">Device storage</option>}
-            </select>
-          </label>
+          <div className="space-y-2">
+            <p className="text-sm font-medium">Video source</p>
+            <div className="flex flex-wrap gap-2">
+              <Button
+                type="button"
+                variant={videoSource === "library" ? "default" : "outline"}
+                onClick={() => {
+                  setVideoSource("library");
+                  setSelectedItemId("");
+                }}
+                disabled={uploading}
+              >
+                MediaDock downloads
+              </Button>
+              {isAndroid && (
+                <Button
+                  type="button"
+                  variant={videoSource === "device" ? "default" : "outline"}
+                  onClick={() => {
+                    setVideoSource("device");
+                    setSelectedItemId("");
+                    if (deviceVideos.length === 0) void loadDeviceVideos();
+                  }}
+                  disabled={uploading}
+                >
+                  Device videos
+                </Button>
+              )}
+            </div>
+          </div>
 
           {Boolean(sourceError) && (
             <div role="alert" className="text-sm text-destructive">
@@ -241,25 +257,15 @@ function GifMakerPage() {
             </p>
           ) : (
             <>
-              <label className="block space-y-2 text-sm font-medium">
-                Video
-                <select
-                  value={selectedItem?.id ?? ""}
-                  onChange={(event) => {
-                    setSelectedItemId(event.currentTarget.value);
-                    setStartTime("0");
-                  }}
-                  disabled={uploading}
-                  className="h-11 w-full rounded-xl border border-border bg-background px-3 text-sm focus:border-primary"
-                >
-                  {videos.map((item) => (
-                    <option key={item.id} value={item.id}>
-                      {item.title} · {formatDuration(item.durationSec)} ·{" "}
-                      {formatBytes(item.sizeBytes)}
-                    </option>
-                  ))}
-                </select>
-              </label>
+              <VideoCardGrid
+                items={videos}
+                selectedId={selectedItem?.id ?? ""}
+                onSelect={(id) => {
+                  setSelectedItemId(id);
+                  setStartTime("0");
+                }}
+                disabled={uploading}
+              />
 
               {videoSource === "device" && deviceHasMore && (
                 <Button
@@ -276,18 +282,22 @@ function GifMakerPage() {
               )}
 
               {selectedItem && (
-                <div className="flex items-center gap-3 rounded-xl border border-border bg-background/50 p-3">
-                  <img
-                    src={selectedItem.thumbnailUrl}
-                    alt=""
-                    className="aspect-video w-28 rounded-lg object-cover"
-                  />
-                  <div className="min-w-0">
-                    <p className="truncate font-medium">{selectedItem.title}</p>
-                    <p className="text-sm text-muted-foreground">
-                      {selectedItem.creator} ·{" "}
-                      {formatBytes(selectedItem.sizeBytes)}
-                    </p>
+                <div className="space-y-3">
+                  <div className="flex items-center gap-3 rounded-xl border border-border bg-background/50 p-3">
+                    <img
+                      src={selectedItem.thumbnailUrl}
+                      alt=""
+                      className="aspect-video w-28 rounded-lg object-cover"
+                    />
+                    <div className="min-w-0">
+                      <p className="truncate font-medium">
+                        {selectedItem.title}
+                      </p>
+                      <p className="text-sm text-muted-foreground">
+                        {selectedItem.creator} ·{" "}
+                        {formatBytes(selectedItem.sizeBytes)}
+                      </p>
+                    </div>
                   </div>
                 </div>
               )}

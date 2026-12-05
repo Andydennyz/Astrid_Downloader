@@ -58,6 +58,7 @@ import type {
   MediaInfo,
   OverviewStats,
   Platform,
+  VideoUploadSource,
 } from "./types.ts";
 
 const DEFAULT_API_BASE = "/api/v1";
@@ -106,6 +107,11 @@ function urlFor(path: string) {
   const base = toApiBaseUrl().replace(/\/+$/, "");
   const clean = path.replace(/^\/+/, "");
   return `${base}/${clean}`;
+}
+
+function withQueryParams(path: string, params: Record<string, string>) {
+  const query = new URLSearchParams(params).toString();
+  return query ? `${path}?${query}` : path;
 }
 
 async function authHeaders(): Promise<Record<string, string>> {
@@ -162,10 +168,44 @@ async function request<T>(path: string, init: RequestInit = {}): Promise<T> {
   return (await response.json()) as T;
 }
 
-function responseServiceError(status: number, path: string, detail: string) {
+function formatResponseDetail(detail: unknown) {
+  if (typeof detail === "string" && detail.trim()) return detail;
+  if (Array.isArray(detail)) {
+    const messages = detail
+      .map((item) => {
+        if (typeof item === "string") return item;
+        if (typeof item !== "object" || item === null) return "";
+        const validationError = item as Record<string, unknown>;
+        const message =
+          typeof validationError.msg === "string"
+            ? validationError.msg
+            : typeof validationError.message === "string"
+              ? validationError.message
+              : "";
+        if (!message) return "";
+        const location = Array.isArray(validationError.loc)
+          ? validationError.loc.join(".")
+          : "";
+        return location ? `${location}: ${message}` : message;
+      })
+      .filter(Boolean);
+    if (messages.length > 0) return messages.join("; ");
+  } else if (typeof detail === "object" && detail !== null) {
+    const errorDetail = detail as Record<string, unknown>;
+    if (typeof errorDetail.message === "string") return errorDetail.message;
+    if (typeof errorDetail.msg === "string") return errorDetail.msg;
+  }
+  return "Request failed.";
+}
+
+function responseServiceError(status: number, path: string, detail: unknown) {
+  let message = formatResponseDetail(detail);
   if (status === 401) {
-    detail =
+    message =
       "Your session is missing or expired. Refresh the page or sign in again.";
+  } else if (status === 404 && path === "device-media/hls") {
+    message =
+      "Device-storage HLS streaming is not available on this backend yet. Deploy the backend version with POST /api/v1/device-media/hls, then try again.";
   }
   const code =
     status === 404
@@ -181,7 +221,7 @@ function responseServiceError(status: number, path: string, detail: string) {
           : status >= 500
             ? "UNAVAILABLE"
             : "NETWORK";
-  return new ServiceError(code, detail);
+  return new ServiceError(code, message);
 }
 
 function createHttpConnectivityService(): ConnectivityService {
@@ -563,11 +603,24 @@ function createHttpDownloadService(): DownloadService {
 
 async function uploadMediaJob(
   endpoint: string,
-  file: File,
+  file: VideoUploadSource,
   operationHeaders: Record<string, string>,
   onProgress: (progress: number) => void,
   mediaLabel: string,
 ): Promise<DownloadJob> {
+  if (file.kind === "device") {
+    return uploadLibraryJob(
+      endpoint,
+      file.uri,
+      undefined,
+      {},
+      onProgress,
+      mediaLabel,
+      operationHeaders,
+      file.filename,
+    );
+  }
+
   if (typeof XMLHttpRequest === "undefined") {
     throw new ServiceError(
       "UNAVAILABLE",
@@ -580,7 +633,10 @@ async function uploadMediaJob(
     const xhr = new XMLHttpRequest();
     xhr.open("POST", urlFor(endpoint));
     xhr.setRequestHeader("Content-Type", "application/octet-stream");
-    xhr.setRequestHeader("X-MediaDock-Filename", encodeURIComponent(file.name));
+    xhr.setRequestHeader(
+      "X-MediaDock-Filename",
+      encodeURIComponent(file.filename),
+    );
     for (const [name, value] of Object.entries(operationHeaders)) {
       xhr.setRequestHeader(name, value);
     }
@@ -639,7 +695,7 @@ async function uploadMediaJob(
         ),
       );
     });
-    xhr.send(file);
+    xhr.send(file.file);
   });
 }
 
@@ -665,7 +721,7 @@ function createHttpVideoCompressionService(): VideoCompressionService {
 
 function createHttpAudioExtractionService(): AudioExtractionService {
   return {
-    upload: (file: File, outputFormat: AudioExtractionFormat, onProgress) =>
+    upload: (file, outputFormat: AudioExtractionFormat, onProgress) =>
       uploadMediaJob(
         "audio-extractions",
         file,
@@ -683,9 +739,17 @@ async function uploadLibraryJob(
   params: Record<string, string>,
   onProgress: (progress: number) => void,
   actionLabel: string,
+  operationHeaders: Record<string, string> = {},
+  filename?: string,
 ): Promise<DownloadJob> {
   const url = urlFor(endpoint);
-  const headers = await authHeaders();
+  const headers = {
+    ...(await authHeaders()),
+    ...operationHeaders,
+    ...(filename
+      ? { "X-MediaDock-Filename": encodeURIComponent(filename) }
+      : {}),
+  };
   const listener = await FileTransfer.addListener("progress", (event) => {
     if (
       event.type === "upload" &&
@@ -881,11 +945,14 @@ function createHttpLibraryService(): LibraryService {
       }
     },
     async createGif(item, startTimeSec, clipDurationSec, onProgress) {
-      const endpoint = `library/${encodeURIComponent(item.id)}/gifs`;
       const params = {
         startTimeSec: String(startTimeSec),
         clipDurationSec: String(clipDurationSec),
       };
+      const endpoint = withQueryParams(
+        `library/${encodeURIComponent(item.id)}/gifs`,
+        params,
+      );
       let path = item.filename;
       let blob: File | undefined;
       if (Capacitor.getPlatform() === "android") {
@@ -913,7 +980,7 @@ function createHttpLibraryService(): LibraryService {
         blob = file;
       }
 
-      return uploadLibraryJob(endpoint, path, blob, params, onProgress, "GIF");
+      return uploadLibraryJob(endpoint, path, blob, {}, onProgress, "GIF");
     },
     async createGifFromDevice(item, startTimeSec, clipDurationSec, onProgress) {
       if (Capacitor.getPlatform() !== "android") {
@@ -922,17 +989,20 @@ function createHttpLibraryService(): LibraryService {
           "Selecting a video from device storage is currently available in the Android app.",
         );
       }
+      const params = {
+        startTimeSec: String(startTimeSec),
+        clipDurationSec: String(clipDurationSec),
+        sourceDurationSec: String(item.durationSec),
+      };
       return uploadLibraryJob(
-        "gifs",
+        withQueryParams("gifs", params),
         item.uri,
         undefined,
-        {
-          startTimeSec: String(startTimeSec),
-          clipDurationSec: String(clipDurationSec),
-          sourceDurationSec: String(item.durationSec),
-        },
+        {},
         onProgress,
         "GIF",
+        {},
+        item.filename,
       );
     },
     async prepareHls(item, onProgress) {
@@ -972,6 +1042,27 @@ function createHttpLibraryService(): LibraryService {
         blob = file;
       }
       return uploadLibraryJob(endpoint, path, blob, {}, onProgress, "HLS");
+    },
+    async prepareHlsFromDevice(item, onProgress) {
+      if (Capacitor.getPlatform() !== "android") {
+        throw new ServiceError(
+          "UNAVAILABLE",
+          "Selecting a video from device storage for HLS is available in the Android app.",
+        );
+      }
+      return uploadLibraryJob(
+        "device-media/hls",
+        item.uri,
+        undefined,
+        {
+          filename: item.filename,
+          title: item.title,
+          creator: item.creator,
+          durationSec: String(item.durationSec),
+        },
+        onProgress,
+        "HLS",
+      );
     },
     async getHlsPlaybackSource(itemId) {
       const payload = await request<{ ticket: string; title: string }>(

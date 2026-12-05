@@ -13,10 +13,23 @@ from urllib.parse import unquote, urljoin, urlsplit
 from uuid import uuid4
 
 import httpx
-from fastapi import APIRouter, Depends, File, HTTPException, Query, Request, UploadFile, status
+from fastapi import (
+    APIRouter,
+    Depends,
+    File,
+    Form,
+    Header,
+    HTTPException,
+    Query,
+    Request,
+    UploadFile,
+    status,
+)
 from fastapi.responses import FileResponse, StreamingResponse
 from sqlalchemy import case, delete, func, select
 from sqlalchemy.ext.asyncio import AsyncSession
+from starlette.datastructures import UploadFile as StarletteUploadFile
+from starlette.formparsers import MultiPartException
 
 from app.core.security import AuthUser, get_current_user_or_guest
 from app.core.config import settings
@@ -503,20 +516,58 @@ async def _create_uploaded_media_job(
     output_extension: str,
     quality_label: str,
 ) -> DownloadJobResponse:
-    content_length_header = request.headers.get("content-length")
-    try:
-        content_length = int(content_length_header or "")
-    except ValueError as exc:
+    multipart_file: StarletteUploadFile | None = None
+    if request.headers.get("content-type", "").lower().startswith("multipart/form-data"):
+        try:
+            form = await request.form(max_files=1, max_fields=0)
+        except (MultiPartException, ValueError) as exc:
+            raise HTTPException(
+                status_code=status.HTTP_400_BAD_REQUEST,
+                detail="The video upload form is invalid.",
+            ) from exc
+        uploaded_file = form.get("file")
+        if not isinstance(uploaded_file, StarletteUploadFile):
+            await form.close()
+            raise HTTPException(
+                status_code=status.HTTP_400_BAD_REQUEST,
+                detail="Choose a video file to upload.",
+            )
+        multipart_file = uploaded_file
+        content_length = uploaded_file.size
+        encoded_filename = request.headers.get("x-mediadock-filename", "")
+        original_filename = uploaded_file.filename or unquote(
+            encoded_filename, errors="replace"
+        )
+    else:
+        content_length_header = request.headers.get("content-length")
+        try:
+            content_length = int(content_length_header or "")
+        except ValueError as exc:
+            raise HTTPException(
+                status_code=status.HTTP_411_LENGTH_REQUIRED,
+                detail="A valid Content-Length header is required for video uploads.",
+            ) from exc
+        encoded_filename = request.headers.get("x-mediadock-filename", "")
+        original_filename = unquote(encoded_filename, errors="replace")
+
+    async def close_multipart_file() -> None:
+        if multipart_file is not None:
+            await multipart_file.close()
+
+    if content_length is None:
+        await close_multipart_file()
         raise HTTPException(
             status_code=status.HTTP_411_LENGTH_REQUIRED,
-            detail="A valid Content-Length header is required for video uploads.",
-        ) from exc
+            detail="The uploaded video size could not be determined.",
+        )
     if content_length <= 0:
+        await close_multipart_file()
         raise HTTPException(
             status_code=status.HTTP_400_BAD_REQUEST,
             detail="Choose a non-empty video file.",
         )
     if content_length > settings.max_video_upload_bytes:
+        await close_multipart_file()
         raise HTTPException(
             status_code=status.HTTP_413_REQUEST_ENTITY_TOO_LARGE,
             detail=(
@@ -525,28 +576,37 @@ async def _create_uploaded_media_job(
             ),
         )
 
-    encoded_filename = request.headers.get("x-mediadock-filename", "")
-    if not encoded_filename:
+    if not original_filename:
+        await close_multipart_file()
         raise HTTPException(
             status_code=status.HTTP_400_BAD_REQUEST,
             detail="The uploaded video filename is missing.",
         )
-    original_filename = unquote(encoded_filename, errors="replace")
     extension = Path(original_filename).suffix.lower().lstrip(".")
     if extension not in _VIDEO_UPLOAD_EXTENSIONS:
-        raise HTTPException(
-            status_code=status.HTTP_415_UNSUPPORTED_MEDIA_TYPE,
-            detail="Upload a supported video file such as MP4, MOV, MKV, or WebM.",
-        )
+        encoded_filename = request.headers.get("x-mediadock-filename", "")
+        header_filename = unquote(encoded_filename, errors="replace")
+        header_extension = Path(header_filename).suffix.lower().lstrip(".")
+        if header_extension in _VIDEO_UPLOAD_EXTENSIONS:
+            original_filename = header_filename
+            extension = header_extension
+        else:
+            await close_multipart_file()
+            raise HTTPException(
+                status_code=status.HTTP_415_UNSUPPORTED_MEDIA_TYPE,
+                detail="Upload a supported video file such as MP4, MOV, MKV, or WebM.",
+            )
 
     try:
         free_bytes = storage_disk_free_bytes()
     except OSError as exc:
+        await close_multipart_file()
         raise HTTPException(
             status_code=status.HTTP_507_INSUFFICIENT_STORAGE,
             detail="The backend could not check available upload storage.",
         ) from exc
     if free_bytes < (content_length * 2) + _TRANSCODE_DISK_RESERVE_BYTES:
+        await close_multipart_file()
         raise HTTPException(
             status_code=status.HTTP_507_INSUFFICIENT_STORAGE,
             detail=(
@@ -556,11 +616,15 @@ async def _create_uploaded_media_job(
         )
 
     user_repo = UserRepository(db)
-    await user_repo.get_or_create(
-        current_user.user_id,
-        current_user.email,
-        touch_guest_session=current_user.role == "guest",
-    )
+    try:
+        await user_repo.get_or_create(
+            current_user.user_id,
+            current_user.email,
+            touch_guest_session=current_user.role == "guest",
+        )
+    except Exception:
+        await close_multipart_file()
+        raise
     job_id = str(uuid4())
     input_path = transcode_input_path(current_user.user_id, job_id, extension)
     upload_path = transcode_upload_path(current_user.user_id, job_id)
@@ -569,7 +633,17 @@ async def _create_uploaded_media_job(
         received_bytes = 0
         write_buffer = bytearray()
         with upload_path.open("wb") as output_file:
-            async for chunk in request.stream():
+            if multipart_file is not None:
+                async def multipart_chunks():
+                    while chunk := await multipart_file.read(
+                        _TRANSCODE_UPLOAD_WRITE_BUFFER_BYTES
+                    ):
+                        yield chunk
+
+                chunks = multipart_chunks()
+            else:
+                chunks = request.stream()
+            async for chunk in chunks:
                 received_bytes += len(chunk)
                 if received_bytes > settings.max_video_upload_bytes:
                     raise HTTPException(
@@ -603,6 +677,8 @@ async def _create_uploaded_media_job(
     except BaseException:
         _remove_transcode_upload_paths(current_user.user_id, job_id, extension)
         raise
+    finally:
+        await close_multipart_file()
 
     title = safe_filename(original_filename, "uploaded-video")
     job_selection = {**selection, "inputExtension": extension}
@@ -823,6 +899,139 @@ async def _queue_hls_job(
         raise
     await queue_download_job(job.id)
     return DownloadJobResponse(**_serialize_download(job))
+
+
+@router.post("/device-media/hls", response_model=DownloadJobResponse)
+async def upload_device_media_hls_source(
+    file: UploadFile = File(...),
+    filename: str = Query(...),
+    title: str = Query(...),
+    creator: str = Query(...),
+    duration_sec: int = Query(..., alias="durationSec"),
+    current_user: AuthUser = Depends(get_current_user_or_guest),
+    db: AsyncSession = Depends(get_db),
+) -> DownloadJobResponse:
+    normalized_filename = Path(filename.replace("\\", "/")).name
+    extension = Path(normalized_filename).suffix.lower().lstrip(".")
+    if extension not in _VIDEO_UPLOAD_EXTENSIONS:
+        await file.close()
+        raise HTTPException(
+            status_code=status.HTTP_415_UNSUPPORTED_MEDIA_TYPE,
+            detail="Upload a supported video file such as MP4, MOV, MKV, or WebM.",
+        )
+    if duration_sec < 0:
+        await file.close()
+        raise HTTPException(
+            status_code=status.HTTP_422_UNPROCESSABLE_ENTITY,
+            detail="Video duration cannot be negative.",
+        )
+
+    upload_size = file.size
+    if upload_size is None or upload_size <= 0:
+        await file.close()
+        raise HTTPException(
+            status_code=status.HTTP_400_BAD_REQUEST,
+            detail="Choose a non-empty video file.",
+        )
+    if upload_size > settings.max_video_upload_bytes:
+        await file.close()
+        raise HTTPException(
+            status_code=status.HTTP_413_REQUEST_ENTITY_TOO_LARGE,
+            detail=(
+                f"The video exceeds the "
+                f"{settings.max_video_upload_bytes // 1_000_000} MB upload limit."
+            ),
+        )
+
+    try:
+        free_bytes = storage_disk_free_bytes()
+    except OSError as exc:
+        await file.close()
+        raise HTTPException(
+            status_code=status.HTTP_507_INSUFFICIENT_STORAGE,
+            detail="The backend could not check available upload storage.",
+        ) from exc
+    if free_bytes < (upload_size * 5) + _TRANSCODE_DISK_RESERVE_BYTES:
+        await file.close()
+        raise HTTPException(
+            status_code=status.HTTP_507_INSUFFICIENT_STORAGE,
+            detail="The backend does not have enough free storage for HLS encoding.",
+        )
+
+    try:
+        await UserRepository(db).get_or_create(
+            current_user.user_id,
+            current_user.email,
+            touch_guest_session=current_user.role == "guest",
+        )
+    except Exception:
+        await file.close()
+        raise
+
+    job_id = str(uuid4())
+    library_id = f"lib_device_{uuid4().hex}"
+    upload_path = transcode_upload_path(current_user.user_id, job_id)
+    input_path = transcode_input_path(current_user.user_id, job_id, extension)
+    try:
+        upload_path.parent.mkdir(parents=True, exist_ok=True)
+        received_bytes = 0
+        with upload_path.open("wb") as output_file:
+            while chunk := await file.read(_TRANSCODE_UPLOAD_WRITE_BUFFER_BYTES):
+                received_bytes += len(chunk)
+                if received_bytes > settings.max_video_upload_bytes:
+                    raise HTTPException(
+                        status_code=status.HTTP_413_REQUEST_ENTITY_TOO_LARGE,
+                        detail="The video exceeds the configured upload limit.",
+                    )
+                output_file.write(chunk)
+        if received_bytes != upload_size:
+            raise HTTPException(
+                status_code=status.HTTP_400_BAD_REQUEST,
+                detail="The uploaded video size did not match its reported size.",
+            )
+        upload_path.replace(input_path)
+    except HTTPException:
+        _remove_transcode_upload_paths(current_user.user_id, job_id, extension)
+        raise
+    except OSError as exc:
+        _remove_transcode_upload_paths(current_user.user_id, job_id, extension)
+        raise HTTPException(
+            status_code=status.HTTP_507_INSUFFICIENT_STORAGE,
+            detail="The backend could not store the uploaded video.",
+        ) from exc
+    except BaseException:
+        _remove_transcode_upload_paths(current_user.user_id, job_id, extension)
+        raise
+    finally:
+        await file.close()
+
+    safe_title = safe_filename(title, normalized_filename)
+    safe_filename_base = safe_filename(normalized_filename, "device-video")
+    safe_creator = creator.strip()[:255] or "On this device"
+    item = LibraryItem(
+        id=library_id,
+        user_id=current_user.user_id,
+        title=safe_title,
+        creator=safe_creator,
+        filename=f"{safe_filename_base}.{extension}",
+        source_url="",
+        thumbnail_url=None,
+        file_path="",
+        kind="video",
+        extension=extension,
+        quality_label="Device video",
+        size_bytes=upload_size,
+        duration_sec=duration_sec,
+    )
+    db.add(item)
+    return await _queue_hls_job(
+        item,
+        current_user,
+        db,
+        source_mode="uploaded",
+        input_extension=extension,
+        job_id=job_id,
+    )
 
 
 @router.post("/library/{library_id}/hls", response_model=DownloadJobResponse)
@@ -1277,10 +1486,15 @@ async def create_device_gif(
     start_time_sec: float = Query(..., alias="startTimeSec"),
     clip_duration_sec: float = Query(..., alias="clipDurationSec"),
     source_duration_sec: float = Query(0, alias="sourceDurationSec"),
+    encoded_filename: str | None = Header(default=None, alias="X-MediaDock-Filename"),
     current_user: AuthUser = Depends(get_current_user_or_guest),
     db: AsyncSession = Depends(get_db),
 ) -> DownloadJobResponse:
-    original_filename = Path((file.filename or "").replace("\\", "/")).name
+    original_filename = Path(
+        unquote(encoded_filename or file.filename or "", errors="replace").replace(
+            "\\", "/"
+        )
+    ).name
     title = Path(original_filename).stem or "On-device video"
     user_repo = UserRepository(db)
     await user_repo.get_or_create(

@@ -23,24 +23,40 @@ export async function openLibraryMedia(
   item: LibraryPlaybackItem,
   services: PlaybackServices = getServices(),
 ): Promise<MediaPlaybackSource | null> {
-  let localSource: MediaPlaybackSource | null;
-  try {
-    localSource = await services.fileSystem.openFile(
-      item.id,
-      item.filename,
-      item.filePath || undefined,
-    );
-  } catch (error) {
-    if (!(error instanceof ServiceError && error.code === "NOT_FOUND")) {
+  const openAvailableFile = async (filePath?: string) => {
+    try {
+      return await services.fileSystem.openFile(
+        item.id,
+        item.filename,
+        filePath,
+      );
+    } catch (error) {
+      if (error instanceof ServiceError && error.code === "NOT_FOUND") {
+        return null;
+      }
       throw error;
     }
-    localSource = null;
-  }
+  };
 
+  const localSource = await openAvailableFile();
   if (localSource) return localSource;
+
   if (typeof navigator !== "undefined" && !navigator.onLine) {
     throw new ServiceError("NETWORK", OFFLINE_MEDIA_MESSAGE);
   }
+
+  if (item.filePath) {
+    try {
+      const serverSource = await openAvailableFile(item.filePath);
+      if (serverSource) return serverSource;
+    } catch (error) {
+      if (error instanceof ServiceError && error.code === "NETWORK") {
+        throw new ServiceError("NETWORK", OFFLINE_MEDIA_MESSAGE);
+      }
+      throw error;
+    }
+  }
+
   if (!item.sourceUrl) {
     throw new ServiceError(
       "NOT_FOUND",
@@ -50,7 +66,17 @@ export async function openLibraryMedia(
 
   try {
     const media = await services.media.analyze(item.sourceUrl);
-    return await services.media.getPlaybackSource(media.id, item.kind);
+    try {
+      return await services.media.getPlaybackSource(media.id, item.kind);
+    } catch (error) {
+      if (error instanceof ServiceError && error.code === "NOT_FOUND") {
+        throw new ServiceError(
+          "UNAVAILABLE",
+          "Online playback is not available on the current backend. Deploy the backend version that includes the media preview routes, then try again.",
+        );
+      }
+      throw error;
+    }
   } catch (error) {
     if (error instanceof ServiceError && error.code === "NETWORK") {
       throw new ServiceError("NETWORK", OFFLINE_MEDIA_MESSAGE);

@@ -3,6 +3,7 @@ import { createContext, useContext } from "react";
 export type NetworkStatus = {
   isOnline: boolean;
   backendReachable: boolean | null;
+  backendWakeSecondsRemaining?: number | null;
   reportBackendReachable: (reachable: boolean) => void;
 };
 

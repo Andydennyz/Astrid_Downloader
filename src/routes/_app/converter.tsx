@@ -1,19 +1,14 @@
-import { useMemo, useRef, useState } from "react";
+import { useMemo, useState } from "react";
 import { createFileRoute } from "@tanstack/react-router";
-import {
-  CheckCircle2,
-  CircleAlert,
-  Film,
-  LoaderCircle,
-  Upload,
-} from "lucide-react";
+import { CheckCircle2, CircleAlert, Film, LoaderCircle } from "lucide-react";
 import { Badge } from "@/components/ui/badge.tsx";
+import { VideoUploadPicker } from "@/components/media/video-picker.tsx";
 import { Button } from "@/components/ui/button.tsx";
 import { PageContainer, Panel, PanelHeader } from "@/components/layout.tsx";
 import { useDownloads } from "@/hooks/use-downloads.ts";
 import { errorMessage } from "@/services/errors.ts";
 import { getServices, type DownloadJob } from "@/services/index.ts";
-import { formatBytes, STATUS_LABEL } from "@/lib/format.ts";
+import { STATUS_LABEL } from "@/lib/format.ts";
 import {
   MAX_MEDIA_UPLOAD_BYTES,
   MAX_MEDIA_UPLOAD_LABEL,
@@ -22,6 +17,7 @@ import {
   NATIVE_DOCUMENTS_MODE,
   requestNativeDownloadAccess,
 } from "@/services/device-storage.ts";
+import type { VideoUploadSource } from "@/services/types.ts";
 
 export const Route = createFileRoute("/_app/converter")({
   head: () => ({ meta: [{ title: "Video Converter · MediaDock" }] }),
@@ -36,8 +32,7 @@ function isTranscodeJob(job: DownloadJob) {
 
 function VideoConverterPage() {
   const { jobs, refresh } = useDownloads();
-  const fileInput = useRef<HTMLInputElement>(null);
-  const [file, setFile] = useState<File | null>(null);
+  const [file, setFile] = useState<VideoUploadSource | null>(null);
   const [targetHeight, setTargetHeight] =
     useState<(typeof RESOLUTIONS)[number]>(720);
   const [uploading, setUploading] = useState(false);
@@ -58,9 +53,9 @@ function VideoConverterPage() {
     converterJobs.find((job) => job.id === activeJobId) ??
     (submittedJob?.id === activeJobId ? submittedJob : null);
 
-  const selectFile = (selected: File | null) => {
+  const selectFile = (selected: VideoUploadSource | null) => {
     setError(null);
-    if (selected && selected.size > MAX_MEDIA_UPLOAD_BYTES) {
+    if (selected && selected.sizeBytes > MAX_MEDIA_UPLOAD_BYTES) {
       setFile(null);
       setError(`Choose a video no larger than ${MAX_MEDIA_UPLOAD_LABEL}.`);
       return;
@@ -70,7 +65,7 @@ function VideoConverterPage() {
 
   const startConversion = async () => {
     if (!file || uploading) return;
-    if (file.size <= 0) {
+    if (file.sizeBytes <= 0) {
       setError("Choose a non-empty video file.");
       return;
     }
@@ -134,44 +129,12 @@ function VideoConverterPage() {
           description="Choose a video and output resolution. MediaDock converts it in the background and saves the result to your device."
         />
         <div className="space-y-5 px-5 pb-5">
-          <div className="rounded-2xl border border-dashed border-border bg-background/50 p-5">
-            <input
-              ref={fileInput}
-              type="file"
-              accept="video/*,.3gp,.avi,.m4v,.mkv,.mov,.mp4,.mpeg,.mpg,.ts,.webm"
-              className="sr-only"
-              onChange={(event) => {
-                selectFile(event.currentTarget.files?.[0] ?? null);
-                event.currentTarget.value = "";
-              }}
-            />
-            <div className="flex flex-col items-start gap-4 sm:flex-row sm:items-center sm:justify-between">
-              <div className="flex min-w-0 items-center gap-3">
-                <span className="grid size-11 shrink-0 place-items-center rounded-xl bg-primary/10 text-primary">
-                  <Film className="size-5" />
-                </span>
-                <div className="min-w-0">
-                  <p className="truncate font-medium">
-                    {file?.name ?? "Select a video to convert"}
-                  </p>
-                  <p className="text-sm text-muted-foreground">
-                    {file
-                      ? formatBytes(file.size)
-                      : "MP4, MOV, MKV, WebM and other common video files"}
-                  </p>
-                </div>
-              </div>
-              <Button
-                type="button"
-                variant="outline"
-                onClick={() => fileInput.current?.click()}
-                disabled={uploading}
-              >
-                <Upload className="mr-2 size-4" />
-                Browse videos
-              </Button>
-            </div>
-          </div>
+          <VideoUploadPicker
+            value={file}
+            onChange={selectFile}
+            disabled={uploading}
+            label="Video to convert"
+          />
 
           <div className="grid gap-4 sm:grid-cols-[1fr_auto] sm:items-end">
             <label className="block space-y-2 text-sm font-medium">

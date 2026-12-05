@@ -20,7 +20,7 @@ export type SavedPlaylist = ParsedPlaylist & {
 };
 
 const MAX_PLAYLIST_CHARACTERS = 5 * 1024 * 1024;
-const MAX_CHANNELS = 10_000;
+const MAX_CHANNELS = 20_000;
 
 function parseAttributes(value: string) {
   const attributes: Record<string, string> = {};
@@ -184,7 +184,7 @@ export function parseM3UPlaylist(
         group: pending?.group ?? currentGroup,
       });
       if (channels.length > MAX_CHANNELS) {
-        throw new Error("This playlist contains too many channels (maximum 10,000).");
+        throw new Error("This playlist contains too many channels (maximum 20,000).");
       }
     }
     pending = undefined;

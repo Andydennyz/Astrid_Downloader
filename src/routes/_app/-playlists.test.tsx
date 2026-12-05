@@ -1,0 +1,88 @@
+import {
+  cleanup,
+  fireEvent,
+  render,
+  screen,
+} from "@testing-library/react";
+import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
+import { savePlaylists } from "@/services/playlist-storage.ts";
+
+vi.mock("@/components/media-player-dialog.tsx", () => ({
+  default: ({
+    source,
+    onClose,
+  }: {
+    source: {
+      title: string;
+      url: string;
+      isHls: boolean;
+      element: "audio" | "video";
+    };
+    onClose: () => void;
+  }) => (
+    <div role="dialog" aria-label="Media player">
+      <span>{source.title}</span>
+      <span>{source.url}</span>
+      <span>{source.element}</span>
+      <span>{source.isHls ? "HLS" : "direct"}</span>
+      <button type="button" onClick={onClose}>
+        Close player
+      </button>
+    </div>
+  ),
+}));
+
+import { PlaylistsPage } from "./playlists.tsx";
+
+beforeEach(() => {
+  window.localStorage.clear();
+  savePlaylists([
+    {
+      id: "playlist-1",
+      title: "Test channels",
+      sourceUrl: "https://example.com/channels.m3u",
+      thumbnailUrl: null,
+      channels: [
+        {
+          id: "channel-1",
+          title: "Sample TV",
+          url: "https://cdn.example.com/live.m3u8?token=test",
+          logoUrl: null,
+          group: "News",
+        },
+      ],
+      importedAt: "2026-12-05T00:00:00.000Z",
+      isFavorite: false,
+    },
+  ]);
+});
+
+afterEach(() => {
+  cleanup();
+  window.localStorage.clear();
+  vi.clearAllMocks();
+});
+
+describe("M3U playlists", () => {
+  it("opens HLS channels in the visible video player", async () => {
+    render(<PlaylistsPage />);
+
+    fireEvent.click(await screen.findByRole("button", { name: "Channels" }));
+    fireEvent.click(
+      screen.getByRole("button", { name: "Play Sample TV" }),
+    );
+
+    const player = await screen.findByRole("dialog", {
+      name: "Media player",
+    });
+    expect(player).toHaveTextContent("Sample TV");
+    expect(player).toHaveTextContent(
+      "https://cdn.example.com/live.m3u8?token=test",
+    );
+    expect(player).toHaveTextContent("video");
+    expect(player).toHaveTextContent("HLS");
+
+    fireEvent.click(screen.getByRole("button", { name: "Close player" }));
+    expect(screen.queryByRole("dialog", { name: "Media player" })).toBeNull();
+  });
+});

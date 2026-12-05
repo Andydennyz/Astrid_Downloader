@@ -71,6 +71,31 @@ describe("parseM3UPlaylist", () => {
     });
   });
 
+  it("imports playlists with up to 20,000 channels", () => {
+    const entries = Array.from(
+      { length: 12_000 },
+      (_, index) => `https://media.example.com/channel-${index + 1}.m3u8`,
+    );
+    const playlist = parseM3UPlaylist(
+      `#EXTM3U\n${entries.join("\n")}`,
+      sourceUrl,
+    );
+
+    expect(playlist.channels).toHaveLength(12_000);
+    expect(playlist.channels.at(-1)?.id).toBe("channel-12000");
+  });
+
+  it("rejects playlists with more than 20,000 channels", () => {
+    const entries = Array.from(
+      { length: 20_001 },
+      (_, index) => `https://media.example.com/channel-${index + 1}.m3u8`,
+    );
+
+    expect(() =>
+      parseM3UPlaylist(`#EXTM3U\n${entries.join("\n")}`, sourceUrl),
+    ).toThrow("maximum 20,000");
+  });
+
   it("does not import invalid, empty, or HLS playlists", () => {
     expect(() => parseM3UPlaylist("<html>not a playlist</html>", sourceUrl)).toThrow(
       "valid M3U playlist",
