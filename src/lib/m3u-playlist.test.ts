@@ -24,9 +24,9 @@ describe("parseM3UPlaylist", () => {
   it("parses playlist/channel metadata and resolves relative stream URLs", () => {
     const playlist = parseM3UPlaylist(
       [
-        "#EXTM3U name=\"News Pack\"",
+        '#EXTM3U name="News Pack"',
         "#PLAYLIST-IMAGE:../images/cover.png",
-        '#EXTINF:-1 tvg-name="News One" tvg-logo="../logos/news.png" group-title="News",News One HD',
+        '#EXTINF:-1 tvg-name="News One" tvg-logo="../logos/news.png" group-title="News" tvg-chno="10010",News One HD',
         "streams/news-one.m3u8",
       ].join("\n"),
       sourceUrl,
@@ -41,6 +41,8 @@ describe("parseM3UPlaylist", () => {
         url: "https://example.com/lists/streams/news-one.m3u8",
         logoUrl: "https://example.com/logos/news.png",
         group: "News",
+        channelNumber: "10010",
+        isFavorite: false,
       },
     ]);
   });
@@ -68,6 +70,8 @@ describe("parseM3UPlaylist", () => {
       url: "https://media.example.com/channel-one.ts",
       logoUrl: null,
       group: null,
+      channelNumber: null,
+      isFavorite: false,
     });
   });
 
@@ -97,15 +101,15 @@ describe("parseM3UPlaylist", () => {
   });
 
   it("does not import invalid, empty, or HLS playlists", () => {
-    expect(() => parseM3UPlaylist("<html>not a playlist</html>", sourceUrl)).toThrow(
-      "valid M3U playlist",
-    );
+    expect(() =>
+      parseM3UPlaylist("<html>not a playlist</html>", sourceUrl),
+    ).toThrow("valid M3U playlist");
     expect(() => parseM3UPlaylist("#EXTM3U-not-valid", sourceUrl)).toThrow(
       "valid M3U playlist",
     );
-    expect(() => parseM3UPlaylist("#EXTM3U\n#EXTINF:-1,Missing URL", sourceUrl)).toThrow(
-      "no valid channel entries",
-    );
+    expect(() =>
+      parseM3UPlaylist("#EXTM3U\n#EXTINF:-1,Missing URL", sourceUrl),
+    ).toThrow("no valid channel entries");
     expect(() =>
       parseM3UPlaylist(
         "#EXTM3U\n#EXT-X-TARGETDURATION:10\n#EXTINF:10,\nsegment.ts",

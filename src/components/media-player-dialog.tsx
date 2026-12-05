@@ -1,9 +1,4 @@
-import {
-  useEffect,
-  useRef,
-  useState,
-  useSyncExternalStore,
-} from "react";
+import { useEffect, useRef, useState, useSyncExternalStore } from "react";
 import { Capacitor } from "@capacitor/core";
 import { createPortal } from "react-dom";
 import { toast } from "sonner";
@@ -34,6 +29,9 @@ type MediaPlayerDialogProps = {
   audioExpanded?: boolean;
   onMinimizeAudio?: () => void;
   onExpandAudio?: () => void;
+  isChannelFavorite?: boolean;
+  onToggleChannelFavorite?: () => void;
+  channelNumber?: string;
 };
 
 export default function MediaPlayerDialog(props: MediaPlayerDialogProps) {
@@ -102,6 +100,9 @@ function MediaPlayerDialogContent({
   audioExpanded = false,
   onMinimizeAudio,
   onExpandAudio,
+  isChannelFavorite,
+  onToggleChannelFavorite,
+  channelNumber,
 }: MediaPlayerDialogProps) {
   const [currentSource, setCurrentSource] = useState(source);
   const [audioPromoted, setAudioPromoted] = useState(false);
@@ -308,11 +309,11 @@ function MediaPlayerDialogContent({
             ? "flex min-h-0 w-full flex-1"
             : persistentAudio
               ? "w-full"
-            : `flex min-h-0 w-full flex-1 ${
-                currentSource.element === "video"
-                  ? "items-stretch justify-center overflow-hidden"
-                  : "items-center justify-center overflow-auto"
-              }`
+              : `flex min-h-0 w-full flex-1 ${
+                  currentSource.element === "video"
+                    ? "items-stretch justify-center overflow-hidden"
+                    : "items-center justify-center overflow-auto"
+                }`
         }
       >
         <div
@@ -321,9 +322,9 @@ function MediaPlayerDialogContent({
               ? "flex h-full min-h-0 w-full"
               : persistentAudio
                 ? "w-full"
-              : `flex w-full items-center justify-center ${
-                  currentSource.element === "video" ? "h-full" : ""
-                }`
+                : `flex w-full items-center justify-center ${
+                    currentSource.element === "video" ? "h-full" : ""
+                  }`
           }
         >
           <MediaPlayer
@@ -339,6 +340,9 @@ function MediaPlayerDialogContent({
             onPlayAsAudio={playAsAudio}
             onMinimizeAudio={onMinimizeAudio}
             onExpandAudio={onExpandAudio}
+            isChannelFavorite={isChannelFavorite}
+            onToggleChannelFavorite={onToggleChannelFavorite}
+            channelNumber={channelNumber ?? currentSource.channelNumber}
             audioExpanded={persistentAudio && audioExpanded}
             audioDock={persistentAudio && !audioExpanded}
           />

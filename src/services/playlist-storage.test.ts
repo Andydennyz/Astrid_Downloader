@@ -20,6 +20,8 @@ const playlist: SavedPlaylist = {
       url: "https://example.com/news.m3u8",
       logoUrl: null,
       group: null,
+      channelNumber: "12",
+      isFavorite: true,
     },
   ],
 };
@@ -37,5 +39,20 @@ describe("playlist storage", () => {
   it("reports corrupted saved data instead of silently discarding it", () => {
     window.localStorage.setItem(PLAYLIST_STORAGE_KEY, "{");
     expect(() => loadPlaylists()).toThrow("Saved playlists are unreadable");
+  });
+
+  it("adds a default channel favorite flag to playlists saved by older versions", () => {
+    const legacyPlaylist = {
+      ...playlist,
+      channels: [{ ...playlist.channels[0] }],
+    };
+    delete legacyPlaylist.channels[0].isFavorite;
+    delete legacyPlaylist.channels[0].channelNumber;
+    window.localStorage.setItem(
+      PLAYLIST_STORAGE_KEY,
+      JSON.stringify([legacyPlaylist]),
+    );
+
+    expect(loadPlaylists()[0]?.channels[0]?.isFavorite).toBe(false);
   });
 });

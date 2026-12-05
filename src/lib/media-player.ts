@@ -13,6 +13,8 @@ export type RemoteMediaSource = {
   thumbnailUrl?: string;
   mediaInfo?: MediaInfo;
   lyrics?: string;
+  channelNumber?: string;
+  channelGroup?: string;
 };
 
 const AUDIO_EXTENSIONS = new Set([

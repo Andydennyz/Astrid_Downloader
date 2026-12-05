@@ -255,6 +255,56 @@ describe("MediaPlayer resume playback", () => {
     expect(screen.getByRole("slider", { name: "Video volume" })).toBeVisible();
   });
 
+  it("shows a connecting state, then confirms availability when playback starts", () => {
+    render(<MediaPlayer source={hlsVideoSource} />);
+    const video = screen.getByLabelText("Test video") as HTMLVideoElement;
+
+    expect(screen.getByRole("status")).toHaveTextContent(
+      "Connecting to Test video",
+    );
+    fireEvent.playing(video);
+    expect(screen.getByText("Available")).toBeInTheDocument();
+    expect(screen.queryByText("Connecting to Test video...")).toBeNull();
+  });
+
+  it("shows an unavailable state with a retry action after a stream error", () => {
+    render(<MediaPlayer source={hlsVideoSource} />);
+    const video = screen.getByLabelText("Test video") as HTMLVideoElement;
+
+    fireEvent.error(video);
+    expect(screen.getByRole("status")).toHaveTextContent("Channel unavailable");
+    fireEvent.click(screen.getByRole("button", { name: "Retry channel" }));
+    expect(screen.getByRole("status")).toHaveTextContent(
+      "Connecting to Test video",
+    );
+  });
+
+  it("shows channel information and exposes the channel favorite action", () => {
+    const toggleFavorite = vi.fn();
+    render(
+      <MediaPlayer
+        source={{
+          ...hlsVideoSource,
+          channelGroup: "News",
+          channelNumber: "10010",
+        }}
+        channelNumber="10010"
+        onToggleChannelFavorite={toggleFavorite}
+      />,
+    );
+
+    fireEvent.click(
+      screen.getByRole("button", { name: "Channel information" }),
+    );
+    expect(screen.getByText("Channel: 10010")).toBeVisible();
+    expect(screen.getByText("Group: News")).toBeVisible();
+    fireEvent.click(
+      screen.getByRole("button", { name: "Add Test video to favorites" }),
+    );
+
+    expect(toggleFavorite).toHaveBeenCalledOnce();
+  });
+
   it("uses the supplied video thumbnail as the poster and starts when ready", () => {
     const play = vi
       .spyOn(HTMLMediaElement.prototype, "play")
@@ -273,6 +323,14 @@ describe("MediaPlayer resume playback", () => {
     fireEvent(video, new Event("canplay"));
 
     expect(play).toHaveBeenCalledOnce();
+  });
+
+  it("uses a black poster instead of a default video icon when no thumbnail exists", () => {
+    render(<MediaPlayer source={source} />);
+    const video = screen.getByLabelText("Test video") as HTMLVideoElement;
+
+    expect(video).toHaveAttribute("data-video-background", "black");
+    expect(video.getAttribute("poster")).toContain('fill="%23000"');
   });
 
   it("falls back from audio-only Android HLS to native video playback", async () => {

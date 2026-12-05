@@ -4,6 +4,8 @@ export type PlaylistChannel = {
   url: string;
   logoUrl: string | null;
   group: string | null;
+  channelNumber?: string | null;
+  isFavorite?: boolean;
 };
 
 export type ParsedPlaylist = {
@@ -26,8 +28,7 @@ function parseAttributes(value: string) {
   const attributes: Record<string, string> = {};
   const pattern = /([\w-]+)\s*=\s*(?:"([^"]*)"|'([^']*)'|([^\s,]+))/g;
   for (const match of value.matchAll(pattern)) {
-    attributes[match[1].toLowerCase()] =
-      match[2] ?? match[3] ?? match[4] ?? "";
+    attributes[match[1].toLowerCase()] = match[2] ?? match[3] ?? match[4] ?? "";
   }
   return attributes;
 }
@@ -60,7 +61,10 @@ function splitExtinf(value: string) {
   let quote = "";
   for (let index = 0; index < value.length; index += 1) {
     const character = value[index];
-    if ((character === '"' || character === "'") && (!quoted || character === quote)) {
+    if (
+      (character === '"' || character === "'") &&
+      (!quoted || character === quote)
+    ) {
       quoted = !quoted;
       quote = quoted ? character : "";
     } else if (character === "," && !quoted) {
@@ -77,8 +81,14 @@ export function normalizeM3UUrl(input: string) {
   const value = input.trim();
   if (!value) throw new Error("Enter an M3U playlist URL.");
 
-  const explicitScheme = value.match(/^([a-z][a-z\d+.-]*):/i)?.[1]?.toLowerCase();
-  if (explicitScheme && explicitScheme !== "http" && explicitScheme !== "https") {
+  const explicitScheme = value
+    .match(/^([a-z][a-z\d+.-]*):/i)?.[1]
+    ?.toLowerCase();
+  if (
+    explicitScheme &&
+    explicitScheme !== "http" &&
+    explicitScheme !== "https"
+  ) {
     throw new Error("Only HTTP and HTTPS M3U playlist URLs are supported.");
   }
 
@@ -122,7 +132,9 @@ export function parseM3UPlaylist(
   const headerAttributes = parseAttributes(header.slice("#EXTM3U".length));
   let title = headerAttributes.name?.trim() || "";
   let playlistImage = resolveHttpUrl(
-    headerAttributes["tvg-logo"] ?? headerAttributes.logo ?? headerAttributes.image,
+    headerAttributes["tvg-logo"] ??
+      headerAttributes.logo ??
+      headerAttributes.image,
     sourceUrl,
   );
   let pending:
@@ -130,6 +142,7 @@ export function parseM3UPlaylist(
         title: string;
         logoUrl: string | null;
         group: string | null;
+        channelNumber: string | null;
       }
     | undefined;
   let currentGroup: string | null = null;
@@ -145,7 +158,8 @@ export function parseM3UPlaylist(
     }
     if (line.startsWith("#PLAYLIST-IMAGE:") || line.startsWith("#EXTIMG:")) {
       playlistImage =
-        resolveHttpUrl(line.slice(line.indexOf(":") + 1), sourceUrl) ?? playlistImage;
+        resolveHttpUrl(line.slice(line.indexOf(":") + 1), sourceUrl) ??
+        playlistImage;
       continue;
     }
     if (line.startsWith("#EXTGRP:")) {
@@ -159,12 +173,13 @@ export function parseM3UPlaylist(
       const attributes = parseAttributes(attributesText);
       pending = {
         title:
-          displayTitle ||
-          attributes["tvg-name"] ||
-          attributes["tvg-id"] ||
-          "",
+          displayTitle || attributes["tvg-name"] || attributes["tvg-id"] || "",
         logoUrl: resolveHttpUrl(attributes["tvg-logo"], sourceUrl),
         group: attributes["group-title"]?.trim() || currentGroup,
+        channelNumber:
+          attributes["tvg-chno"]?.trim() ||
+          attributes["channel-number"]?.trim() ||
+          null,
       };
       continue;
     }
@@ -174,7 +189,9 @@ export function parseM3UPlaylist(
     if (channelUrl) {
       const channelTitle =
         pending?.title ||
-        decodeURIComponentSafe(new URL(channelUrl).pathname.split("/").pop() ?? "") ||
+        decodeURIComponentSafe(
+          new URL(channelUrl).pathname.split("/").pop() ?? "",
+        ) ||
         channelUrl;
       channels.push({
         id: `channel-${channels.length + 1}`,
@@ -182,9 +199,13 @@ export function parseM3UPlaylist(
         url: channelUrl,
         logoUrl: pending?.logoUrl ?? null,
         group: pending?.group ?? currentGroup,
+        channelNumber: pending?.channelNumber ?? null,
+        isFavorite: false,
       });
       if (channels.length > MAX_CHANNELS) {
-        throw new Error("This playlist contains too many channels (maximum 20,000).");
+        throw new Error(
+          "This playlist contains too many channels (maximum 20,000).",
+        );
       }
     }
     pending = undefined;
@@ -193,7 +214,8 @@ export function parseM3UPlaylist(
   if (channels.length === 0) {
     throw new Error("This M3U playlist contains no valid channel entries.");
   }
-  const fallbackLogo = channels.find((channel) => channel.logoUrl)?.logoUrl ?? null;
+  const fallbackLogo =
+    channels.find((channel) => channel.logoUrl)?.logoUrl ?? null;
   return {
     title: title || playlistFilename(sourceUrl),
     sourceUrl,

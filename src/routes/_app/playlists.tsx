@@ -1,35 +1,91 @@
 import { useEffect, useMemo, useRef, useState, type FormEvent } from "react";
 import { createFileRoute } from "@tanstack/react-router";
-import {
-  Heart,
-  ListVideo,
-  Play,
-  Radio,
-  Trash2,
-} from "lucide-react";
+import { Heart, ListVideo, Play, Radio, Trash2 } from "lucide-react";
 import { PageContainer, Panel, PanelHeader } from "@/components/layout.tsx";
 import MediaPlayerDialog from "@/components/media-player-dialog.tsx";
 import { Button } from "@/components/ui/button.tsx";
 import {
   normalizeM3UUrl,
   parseM3UPlaylist,
+  type PlaylistChannel,
   type SavedPlaylist,
 } from "@/lib/m3u-playlist.ts";
 import { prepareRemoteMediaSource } from "@/lib/media-player.ts";
 import { loadPlaylists, savePlaylists } from "@/services/playlist-storage.ts";
 
-type PlaylistTab = "added" | "favorites";
+type PlaylistTab = "added" | "favorites" | "channel-favorites";
 
 export const Route = createFileRoute("/_app/playlists")({
   head: () => ({ meta: [{ title: "M3U Playlists · MediaDock" }] }),
   component: PlaylistsPage,
 });
 
+function PlaylistChannelRow({
+  playlistTitle,
+  channel,
+  onPlay,
+  onToggleFavorite,
+}: {
+  playlistTitle: string;
+  channel: PlaylistChannel;
+  onPlay: () => void;
+  onToggleFavorite: () => void;
+}) {
+  const isFavorite = channel.isFavorite ?? false;
+  return (
+    <div className="flex items-center gap-3 py-3">
+      {channel.logoUrl ? (
+        <PlaylistArtwork
+          src={channel.logoUrl}
+          title={channel.title}
+          className="size-11 shrink-0 rounded-lg"
+        />
+      ) : (
+        <div className="flex size-11 shrink-0 items-center justify-center rounded-lg bg-muted text-muted-foreground">
+          <Radio className="size-5" />
+        </div>
+      )}
+      <div className="min-w-0 flex-1">
+        <p className="truncate text-sm font-medium">{channel.title}</p>
+        <p className="truncate text-xs text-muted-foreground">
+          {channel.group ?? playlistTitle}
+          {channel.channelNumber ? ` · CH ${channel.channelNumber}` : ""}
+        </p>
+      </div>
+      <Button
+        type="button"
+        size="icon-sm"
+        variant="ghost"
+        aria-label={
+          isFavorite
+            ? `Remove ${channel.title} from favorite channels`
+            : `Add ${channel.title} to favorite channels`
+        }
+        aria-pressed={isFavorite}
+        onClick={onToggleFavorite}
+      >
+        <Heart className={isFavorite ? "fill-current text-rose-500" : ""} />
+      </Button>
+      <Button
+        type="button"
+        size="icon-sm"
+        variant="outline"
+        aria-label={`Play ${channel.title}`}
+        onClick={onPlay}
+      >
+        <Play />
+      </Button>
+    </div>
+  );
+}
+
 function getErrorMessage(error: unknown) {
   if (error instanceof TypeError) {
     return "Could not read this playlist link. The server may be unavailable or may block browser access with CORS.";
   }
-  return error instanceof Error ? error.message : "The playlist could not be imported.";
+  return error instanceof Error
+    ? error.message
+    : "The playlist could not be imported.";
 }
 
 function newPlaylistId() {
@@ -87,6 +143,11 @@ export function PlaylistsPage() {
     title: string;
     isHls: boolean;
     element: "audio" | "video";
+    playlistId: string;
+    channelId: string;
+    isFavorite: boolean;
+    channelNumber?: string;
+    channelGroup?: string;
   } | null>(null);
   const [error, setError] = useState<string | null>(null);
   const [isLoading, setIsLoading] = useState(true);
@@ -123,6 +184,15 @@ export function PlaylistsPage() {
     tab === "favorites"
       ? playlists.filter((playlist) => playlist.isFavorite)
       : playlists;
+  const favoriteChannels = useMemo(
+    () =>
+      playlists.flatMap((playlist) =>
+        playlist.channels
+          .filter((channel) => channel.isFavorite)
+          .map((channel) => ({ playlist, channel })),
+      ),
+    [playlists],
+  );
   const selectedPlaylist = playlists.find(
     (playlist) => playlist.id === selectedId,
   );
@@ -140,8 +210,10 @@ export function PlaylistsPage() {
       savePlaylists(next);
       setPlaylists(next);
       setError(null);
+      return true;
     } catch (caughtError) {
       setError(getErrorMessage(caughtError));
+      return false;
     }
   };
 
@@ -162,12 +234,16 @@ export function PlaylistsPage() {
     setIsImporting(true);
     try {
       const response = await fetch(playlistUrl, {
-        headers: { Accept: "audio/x-mpegurl, application/x-mpegURL, text/plain, */*" },
+        headers: {
+          Accept: "audio/x-mpegurl, application/x-mpegURL, text/plain, */*",
+        },
         credentials: "omit",
         signal: controller.signal,
       });
       if (!response.ok) {
-        throw new Error(`The playlist server returned HTTP ${response.status}.`);
+        throw new Error(
+          `The playlist server returned HTTP ${response.status}.`,
+        );
       }
       const contentLength = Number(response.headers.get("content-length"));
       if (contentLength > 5 * 1024 * 1024) {
@@ -178,11 +254,21 @@ export function PlaylistsPage() {
       const previous = playlists.find(
         (playlist) => playlist.sourceUrl === playlistUrl,
       );
+      const previousChannelFavorites = new Map(
+        previous?.channels.map((channel) => [
+          channel.url,
+          channel.isFavorite ?? false,
+        ]),
+      );
       const saved: SavedPlaylist = {
         ...parsed,
         id: previous?.id ?? newPlaylistId(),
         importedAt: new Date().toISOString(),
         isFavorite: previous?.isFavorite ?? false,
+        channels: parsed.channels.map((channel) => ({
+          ...channel,
+          isFavorite: previousChannelFavorites.get(channel.url) ?? false,
+        })),
       };
       const next = [
         saved,
@@ -213,6 +299,31 @@ export function PlaylistsPage() {
     );
   };
 
+  const toggleChannelFavorite = (playlistId: string, channelId: string) => {
+    const playlist = playlists.find((item) => item.id === playlistId);
+    const channel = playlist?.channels.find((item) => item.id === channelId);
+    if (!playlist || !channel) return;
+    const isFavorite = !(channel.isFavorite ?? false);
+    const saved = persistPlaylists(
+      playlists.map((item) =>
+        item.id === playlistId
+          ? {
+              ...item,
+              channels: item.channels.map((entry) =>
+                entry.id === channelId ? { ...entry, isFavorite } : entry,
+              ),
+            }
+          : item,
+      ),
+    );
+    if (!saved) return;
+    setPlaying((current) =>
+      current?.playlistId === playlistId && current.channelId === channelId
+        ? { ...current, isFavorite }
+        : current,
+    );
+  };
+
   const removePlaylist = (playlist: SavedPlaylist) => {
     if (!window.confirm(`Remove "${playlist.title}" from saved playlists?`)) {
       return;
@@ -224,10 +335,18 @@ export function PlaylistsPage() {
     }
   };
 
-  const playChannel = (channel: SavedPlaylist["channels"][number]) => {
+  const playChannel = (playlist: SavedPlaylist, channel: PlaylistChannel) => {
     try {
       const source = prepareRemoteMediaSource(channel.url);
-      setPlaying({ ...source, title: channel.title });
+      setPlaying({
+        ...source,
+        title: channel.title,
+        channelNumber: channel.channelNumber ?? undefined,
+        channelGroup: channel.group ?? undefined,
+        playlistId: playlist.id,
+        channelId: channel.id,
+        isFavorite: channel.isFavorite ?? false,
+      });
       setError(null);
     } catch (caughtError) {
       setError(getErrorMessage(caughtError));
@@ -242,9 +361,9 @@ export function PlaylistsPage() {
           M3U playlists
         </h2>
         <p className="mt-1 max-w-3xl text-sm text-muted-foreground">
-          Import a channel-style M3U link to save its playlist details, available
-          channel metadata, and artwork on this device. HLS M3U8 streams can be
-          opened from Direct Player instead.
+          Import a channel-style M3U link to save its playlist details,
+          available channel metadata, and artwork on this device. HLS M3U8
+          streams can be opened from Direct Player instead.
         </p>
       </div>
 
@@ -308,6 +427,16 @@ export function PlaylistsPage() {
             <Heart className="mr-1 size-4" />
             Favorites ({playlists.filter((item) => item.isFavorite).length})
           </Button>
+          <Button
+            type="button"
+            variant={tab === "channel-favorites" ? "default" : "outline"}
+            role="tab"
+            aria-selected={tab === "channel-favorites"}
+            onClick={() => setTab("channel-favorites")}
+          >
+            <Heart className="mr-1 size-4" />
+            Favorite channels ({favoriteChannels.length})
+          </Button>
         </div>
         <span className="text-sm text-muted-foreground">
           Stored on this device/browser
@@ -318,6 +447,32 @@ export function PlaylistsPage() {
         <Panel>
           <div className="p-6 text-sm text-muted-foreground">
             Loading saved playlists…
+          </div>
+        </Panel>
+      ) : tab === "channel-favorites" ? (
+        <Panel>
+          <PanelHeader
+            title="Favorite channels"
+            description="Channels you marked as favorites across your saved playlists."
+          />
+          <div className="divide-y divide-border px-5 pb-3">
+            {favoriteChannels.length === 0 ? (
+              <p className="py-6 text-center text-sm text-muted-foreground">
+                Tap the heart beside a channel to save it here.
+              </p>
+            ) : (
+              favoriteChannels.map(({ playlist, channel }) => (
+                <PlaylistChannelRow
+                  key={`${playlist.id}-${channel.id}`}
+                  playlistTitle={playlist.title}
+                  channel={channel}
+                  onPlay={() => playChannel(playlist, channel)}
+                  onToggleFavorite={() =>
+                    toggleChannelFavorite(playlist.id, channel.id)
+                  }
+                />
+              ))
+            )}
           </div>
         </Panel>
       ) : visiblePlaylists.length === 0 ? (
@@ -355,7 +510,8 @@ export function PlaylistsPage() {
                       : ""}
                   </p>
                   <p className="mt-1 truncate text-xs text-muted-foreground">
-                    Imported {new Date(playlist.importedAt).toLocaleDateString()}
+                    Imported{" "}
+                    {new Date(playlist.importedAt).toLocaleDateString()}
                   </p>
                   <div className="mt-3 flex flex-wrap gap-2">
                     <Button
@@ -370,7 +526,9 @@ export function PlaylistsPage() {
                         setChannelLimit(100);
                       }}
                     >
-                      {selectedId === playlist.id ? "Hide channels" : "Channels"}
+                      {selectedId === playlist.id
+                        ? "Hide channels"
+                        : "Channels"}
                     </Button>
                     <Button
                       type="button"
@@ -435,48 +593,22 @@ export function PlaylistsPage() {
             ) : (
               <div className="divide-y divide-border">
                 {matchingChannels.slice(0, channelLimit).map((channel) => (
-                  <div
+                  <PlaylistChannelRow
                     key={`${selectedPlaylist.id}-${channel.id}`}
-                    className="flex items-center gap-3 py-3"
-                  >
-                    {channel.logoUrl ? (
-                      <PlaylistArtwork
-                        src={channel.logoUrl}
-                        title={channel.title}
-                        className="size-11 shrink-0 rounded-lg"
-                      />
-                    ) : (
-                      <div className="flex size-11 shrink-0 items-center justify-center rounded-lg bg-muted text-muted-foreground">
-                        <Radio className="size-5" />
-                      </div>
-                    )}
-                    <div className="min-w-0 flex-1">
-                      <p className="truncate text-sm font-medium">
-                        {channel.title}
-                      </p>
-                      <p className="truncate text-xs text-muted-foreground">
-                        {channel.group ?? channel.url}
-                      </p>
-                    </div>
-                    <Button
-                      type="button"
-                      size="icon-sm"
-                      variant="outline"
-                      aria-label={`Play ${channel.title}`}
-                      onClick={() => playChannel(channel)}
-                    >
-                      <Play />
-                    </Button>
-                  </div>
+                    playlistTitle={selectedPlaylist.title}
+                    channel={channel}
+                    onPlay={() => playChannel(selectedPlaylist, channel)}
+                    onToggleFavorite={() =>
+                      toggleChannelFavorite(selectedPlaylist.id, channel.id)
+                    }
+                  />
                 ))}
                 {matchingChannels.length > channelLimit && (
                   <div className="pt-4 text-center">
                     <Button
                       type="button"
                       variant="outline"
-                      onClick={() =>
-                        setChannelLimit((limit) => limit + 100)
-                      }
+                      onClick={() => setChannelLimit((limit) => limit + 100)}
                     >
                       Show more channels
                     </Button>
@@ -491,6 +623,11 @@ export function PlaylistsPage() {
       {playing && (
         <MediaPlayerDialog
           source={playing}
+          isChannelFavorite={playing.isFavorite}
+          channelNumber={playing.channelNumber}
+          onToggleChannelFavorite={() =>
+            toggleChannelFavorite(playing.playlistId, playing.channelId)
+          }
           onClose={() => setPlaying(null)}
         />
       )}

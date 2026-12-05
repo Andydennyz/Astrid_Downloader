@@ -23,7 +23,12 @@ function isPlaylist(value: unknown): value is SavedPlaylist {
         typeof channel.title === "string" &&
         typeof channel.url === "string" &&
         (typeof channel.logoUrl === "string" || channel.logoUrl === null) &&
-        (typeof channel.group === "string" || channel.group === null),
+        (typeof channel.group === "string" || channel.group === null) &&
+        (channel.channelNumber === undefined ||
+          typeof channel.channelNumber === "string" ||
+          channel.channelNumber === null) &&
+        (channel.isFavorite === undefined ||
+          typeof channel.isFavorite === "boolean"),
     )
   );
 }
@@ -37,12 +42,20 @@ export function loadPlaylists(): SavedPlaylist[] {
   try {
     stored = JSON.parse(raw);
   } catch {
-    throw new Error("Saved playlists are unreadable. Remove the corrupted playlist data and import again.");
+    throw new Error(
+      "Saved playlists are unreadable. Remove the corrupted playlist data and import again.",
+    );
   }
   if (!Array.isArray(stored) || !stored.every(isPlaylist)) {
     throw new Error("Saved playlist data is invalid and could not be loaded.");
   }
-  return stored;
+  return stored.map((playlist) => ({
+    ...playlist,
+    channels: playlist.channels.map((channel) => ({
+      ...channel,
+      isFavorite: channel.isFavorite ?? false,
+    })),
+  }));
 }
 
 export function savePlaylists(playlists: SavedPlaylist[]) {

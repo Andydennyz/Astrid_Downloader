@@ -105,6 +105,8 @@ export type MediaPlaybackSource = {
   lyrics?: string;
   mediaInfo?: MediaInfo;
   localFileDetails?: LocalMediaFileDetails;
+  channelNumber?: string;
+  channelGroup?: string;
 };
 
 export type LocalMediaFileDetails = {

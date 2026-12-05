@@ -15,9 +15,11 @@ import {
   Captions,
   ChevronDown,
   Heart,
+  Info,
   ListMusic,
   ListVideo,
   Lock,
+  LoaderCircle,
   Maximize,
   Minimize,
   Pause,
@@ -62,13 +64,13 @@ import {
   loadPlaybackPreferences,
   savePlaybackPosition,
 } from "@/services/playback-preferences.ts";
-import {
-  searchTrackLyrics,
-  type TrackLyrics,
-} from "@/services/lyrics.ts";
+import { searchTrackLyrics, type TrackLyrics } from "@/services/lyrics.ts";
 
 type MediaPlayerProps = {
   source: RemoteMediaSource & { title: string };
+  isChannelFavorite?: boolean;
+  onToggleChannelFavorite?: () => void;
+  channelNumber?: string;
   audioQueue?: MediaQueueItem[];
   videoQueue?: MediaQueueItem[];
   onSelectAudioTrack?: (itemId: string) => void;
@@ -94,6 +96,8 @@ type PlayerGesture = {
   startValue: number;
 };
 type DisplayLyricLine = { time: number; text: string };
+const BLACK_VIDEO_POSTER =
+  'data:image/svg+xml,%3Csvg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 1 1"%3E%3Crect width="1" height="1" fill="%23000"/%3E%3C/svg%3E';
 type LyricsViewState = {
   sourceKey: string;
   lyrics: TrackLyrics | null;
@@ -125,7 +129,10 @@ function getDisplayLyricLines(
 
   const text = lyrics?.plainLyrics ?? fallbackLyrics;
   if (!text) return [];
-  const lines = text.split(/\r?\n/).map((line) => line.trim()).filter(Boolean);
+  const lines = text
+    .split(/\r?\n/)
+    .map((line) => line.trim())
+    .filter(Boolean);
   return lines.map((line, index) => ({
     time:
       lines.length > 1 && duration > 0
@@ -166,6 +173,9 @@ function formatTime(seconds: number): string {
 
 export default function MediaPlayer({
   source,
+  isChannelFavorite,
+  onToggleChannelFavorite,
+  channelNumber,
   audioQueue = [],
   videoQueue = [],
   onSelectAudioTrack,
@@ -213,9 +223,7 @@ export default function MediaPlayer({
   const lyricsSourceKey = `${source.playbackId ?? source.url}\u0000${source.title}`;
   const initialTrackLyrics = useMemo(
     () =>
-      source.lyrics
-        ? { plainLyrics: source.lyrics, syncedLyrics: null }
-        : null,
+      source.lyrics ? { plainLyrics: source.lyrics, syncedLyrics: null } : null,
     [source.lyrics],
   );
   const [error, setError] = useState<string | null>(null);
@@ -245,6 +253,19 @@ export default function MediaPlayer({
     error: null,
   }));
   const [framePoster, setFramePoster] = useState<string | null>(null);
+  const [streamStatus, setStreamStatus] = useState<
+    "connecting" | "available" | "unavailable"
+  >("connecting");
+  const [isBuffering, setIsBuffering] = useState(true);
+  const [videoHeight, setVideoHeight] = useState(0);
+  const [qualityOptions, setQualityOptions] = useState<
+    { index: number; height: number }[]
+  >([]);
+  const [currentQuality, setCurrentQuality] = useState(-1);
+  const [qualityMenuOpen, setQualityMenuOpen] = useState(false);
+  const [infoOpen, setInfoOpen] = useState(false);
+  const [retryKey, setRetryKey] = useState(0);
+  const hlsInstanceRef = useRef<import("hls.js").default | null>(null);
   const { preferences, update: updatePreferences } = usePlaybackPreferences();
   const {
     favorites,
@@ -280,8 +301,12 @@ export default function MediaPlayer({
           loading: false,
           error: null,
         };
-  const { lyrics: trackLyrics, open: lyricsOpen, loading: lyricsLoading, error: lyricsError } =
-    currentLyricsState;
+  const {
+    lyrics: trackLyrics,
+    open: lyricsOpen,
+    loading: lyricsLoading,
+    error: lyricsError,
+  } = currentLyricsState;
   const updateLyricsState = useCallback(
     (patch: Partial<LyricsViewState>) => {
       setLyricsState((current) => ({
@@ -703,6 +728,9 @@ export default function MediaPlayer({
 
   const handleVideoCanPlay = () => {
     const player = videoRef.current;
+    setStreamStatus("available");
+    setIsBuffering(false);
+    if (player?.videoHeight) setVideoHeight(player.videoHeight);
     const sourceKey = positionKey ?? source.url;
     if (!player || autoplaySourceKey.current === sourceKey) return;
     autoplaySourceKey.current = sourceKey;
@@ -715,6 +743,25 @@ export default function MediaPlayer({
       );
     });
   };
+
+  const retryStream = () => {
+    setError(null);
+    setStreamStatus("connecting");
+    setIsBuffering(true);
+    setQualityOptions([]);
+    setCurrentQuality(-1);
+    setRetryKey((current) => current + 1);
+  };
+
+  const activeQualityOption = qualityOptions.find(
+    (option) => option.index === currentQuality,
+  );
+  const qualityLabel =
+    currentQuality >= 0 && activeQualityOption
+      ? `${activeQualityOption.height}p`
+      : videoHeight
+        ? `${videoHeight}p`
+        : "Auto";
 
   const captureVideoPoster = () => {
     const video = videoRef.current;
@@ -851,9 +898,7 @@ export default function MediaPlayer({
     }
   };
 
-  const handleAudioSwipeStart = (
-    event: ReactPointerEvent<HTMLDivElement>,
-  ) => {
+  const handleAudioSwipeStart = (event: ReactPointerEvent<HTMLDivElement>) => {
     if (
       event.button !== 0 ||
       (event.target as HTMLElement).closest("[data-player-controls]")
@@ -867,9 +912,7 @@ export default function MediaPlayer({
     };
   };
 
-  const handleAudioSwipeEnd = (
-    event: ReactPointerEvent<HTMLDivElement>,
-  ) => {
+  const handleAudioSwipeEnd = (event: ReactPointerEvent<HTMLDivElement>) => {
     const start = audioSwipe.current;
     audioSwipe.current = null;
     if (!start || start.pointerId !== event.pointerId) return;
@@ -1169,6 +1212,12 @@ export default function MediaPlayer({
     );
     setError(null);
     setIsPlaying(false);
+    setStreamStatus("connecting");
+    setIsBuffering(true);
+    setVideoHeight(0);
+    setQualityOptions([]);
+    setCurrentQuality(-1);
+    hlsInstanceRef.current = null;
     setFramePoster(null);
     autoplaySourceKey.current = null;
     resumedPositionKey.current = null;
@@ -1178,23 +1227,20 @@ export default function MediaPlayer({
       active = false;
       saveCurrentPosition();
       hls?.destroy();
+      if (hlsInstanceRef.current === hls) hlsInstanceRef.current = null;
       player.pause();
       player.removeAttribute("src");
       player.load();
     };
 
     const fallbackToNativeHls = () => {
-      if (
-        !active ||
-        !source.isHls ||
-        !canPlayNativeHls ||
-        usingNativeHls
-      ) {
+      if (!active || !source.isHls || !canPlayNativeHls || usingNativeHls) {
         return false;
       }
       usingNativeHls = true;
       hls?.destroy();
       hls = undefined;
+      hlsInstanceRef.current = null;
       player.pause();
       player.removeAttribute("src");
       player.load();
@@ -1212,6 +1258,8 @@ export default function MediaPlayer({
         if (videoPlayer.videoWidth > 0 && videoPlayer.videoHeight > 0) return;
         if (isAndroid && fallbackToNativeHls()) return;
         videoPlayer.pause();
+        setStreamStatus("unavailable");
+        setIsBuffering(false);
         setError(
           "This stream is playing audio but has no video track available to this device.",
         );
@@ -1250,15 +1298,32 @@ export default function MediaPlayer({
             fallbackToNativeHls();
             return;
           }
+          setStreamStatus("unavailable");
+          setIsBuffering(false);
           setError("This device cannot play HLS/M3U8 streams in the browser.");
           return;
         }
 
         hls = new Hls();
+        hlsInstanceRef.current = hls;
         hls.on(Hls.Events.MEDIA_ATTACHED, () => hls?.loadSource(source.url));
+        hls.on(Hls.Events.MANIFEST_PARSED, () => {
+          if (!active || !hls) return;
+          setQualityOptions(
+            hls.levels
+              .map((level, index) => ({ index, height: level.height }))
+              .filter((level) => level.height > 0),
+          );
+        });
+        hls.on(Hls.Events.LEVEL_SWITCHED, (_event, data) => {
+          if (!active) return;
+          setCurrentQuality(data.level);
+        });
         hls.on(Hls.Events.ERROR, (_event, data) => {
           if (!active || !data.fatal) return;
           if (isAndroid && fallbackToNativeHls()) return;
+          setStreamStatus("unavailable");
+          setIsBuffering(false);
           setError(
             "The stream could not be loaded. Check the URL, internet connection, and whether the stream allows cross-origin playback.",
           );
@@ -1269,6 +1334,8 @@ export default function MediaPlayer({
       .catch(() => {
         if (!active) return;
         if (isAndroid && fallbackToNativeHls()) return;
+        setStreamStatus("unavailable");
+        setIsBuffering(false);
         setError("The HLS playback engine could not be loaded.");
       });
 
@@ -1279,7 +1346,7 @@ export default function MediaPlayer({
       }
       clearPlayer();
     };
-  }, [isAndroid, positionKey, saveCurrentPosition, source]);
+  }, [isAndroid, positionKey, retryKey, saveCurrentPosition, source]);
 
   useEffect(() => {
     const handleFullscreenChange = () => {
@@ -1593,13 +1660,15 @@ export default function MediaPlayer({
         onCanPlay={() => {
           const player = audioRef.current;
           if (!player || !player.paused) return;
-          void player.play().catch((caughtError: unknown) =>
-            setError(
-              caughtError instanceof Error
-                ? `Audio could not start automatically: ${caughtError.message}`
-                : "Audio could not start automatically. Try the play control.",
-            ),
-          );
+          void player
+            .play()
+            .catch((caughtError: unknown) =>
+              setError(
+                caughtError instanceof Error
+                  ? `Audio could not start automatically: ${caughtError.message}`
+                  : "Audio could not start automatically. Try the play control.",
+              ),
+            );
         }}
         onPlay={() => {
           setIsPlaying(true);
@@ -1707,7 +1776,9 @@ export default function MediaPlayer({
                       className="text-white hover:bg-white/10 hover:text-white"
                     >
                       <Heart
-                        className={isFavorite ? "fill-current text-rose-400" : ""}
+                        className={
+                          isFavorite ? "fill-current text-rose-400" : ""
+                        }
                       />
                     </Button>
                   )}
@@ -1806,7 +1877,9 @@ export default function MediaPlayer({
                             </span>
                           </span>
                           {isCurrentTrack && (
-                            <span className="text-xs text-primary">Playing</span>
+                            <span className="text-xs text-primary">
+                              Playing
+                            </span>
                           )}
                         </button>
                       );
@@ -1861,7 +1934,10 @@ export default function MediaPlayer({
                       "Searching for lyrics…"
                     ) : (
                       <>
-                        <p>{lyricsError ?? "No lyrics are available for this song yet."}</p>
+                        <p>
+                          {lyricsError ??
+                            "No lyrics are available for this song yet."}
+                        </p>
                         <a
                           href={`https://www.google.com/search?q=${encodeURIComponent(
                             `${source.mediaInfo?.title ?? source.title} ${source.creator ?? source.mediaInfo?.creator ?? ""} lyrics`,
@@ -1888,7 +1964,9 @@ export default function MediaPlayer({
                     {source.title}
                   </h1>
                   <p className="mt-1 truncate text-sm text-white/65">
-                    {source.creator ?? source.mediaInfo?.creator ?? "Unknown artist"}
+                    {source.creator ??
+                      source.mediaInfo?.creator ??
+                      "Unknown artist"}
                   </p>
                 </div>
               </div>
@@ -2177,7 +2255,9 @@ export default function MediaPlayer({
                                 {item.creator}
                               </span>
                             </span>
-                        {isCurrentTrack && <Play className="size-4 shrink-0" />}
+                            {isCurrentTrack && (
+                              <Play className="size-4 shrink-0" />
+                            )}
                           </button>
                         );
                       })}
@@ -2200,7 +2280,9 @@ export default function MediaPlayer({
                   onChange={handleSeekChange}
                   className="min-w-0 flex-1 accent-primary"
                 />
-                <span className="w-10 tabular-nums">{formatTime(duration)}</span>
+                <span className="w-10 tabular-nums">
+                  {formatTime(duration)}
+                </span>
               </div>
               <div className="flex flex-wrap items-center justify-between gap-2">
                 <div className="flex items-center gap-1">
@@ -2212,7 +2294,8 @@ export default function MediaPlayer({
                     disabled={
                       !onNavigateAudioTrack ||
                       audioQueueIndex < 0 ||
-                  (audioQueueIndex === 0 && preferences.repeatMode !== "all")
+                      (audioQueueIndex === 0 &&
+                        preferences.repeatMode !== "all")
                     }
                     onClick={() => onNavigateAudioTrack?.(-1)}
                   >
@@ -2262,7 +2345,9 @@ export default function MediaPlayer({
                     }
                   >
                     <Shuffle
-                  className={preferences.shufflePlayback ? "text-primary" : ""}
+                      className={
+                        preferences.shufflePlayback ? "text-primary" : ""
+                      }
                     />
                   </Button>
                   <Button
@@ -2363,12 +2448,25 @@ export default function MediaPlayer({
               loop={preferences.repeatMode === "one"}
               playsInline
               preload="metadata"
-              poster={source.thumbnailUrl || framePoster || undefined}
+              poster={source.thumbnailUrl || framePoster || BLACK_VIDEO_POSTER}
               aria-label={source.title}
               onPlay={() => {
                 setIsPlaying(true);
                 revealControls();
               }}
+              onPlaying={(event) => {
+                setStreamStatus("available");
+                setIsBuffering(false);
+                if (event.currentTarget.videoHeight) {
+                  setVideoHeight(event.currentTarget.videoHeight);
+                }
+              }}
+              onLoadStart={() => {
+                setStreamStatus("connecting");
+                setIsBuffering(true);
+              }}
+              onWaiting={() => setIsBuffering(true)}
+              onStalled={() => setIsBuffering(true)}
               onPause={handlePause}
               onCanPlay={handleVideoCanPlay}
               onLoadedData={captureVideoPoster}
@@ -2381,11 +2479,15 @@ export default function MediaPlayer({
                 setIsPlaying(false);
                 saveCurrentPosition(true);
               }}
-              onError={() =>
-                setError(getMediaPlaybackErrorMessage(videoRef.current?.error))
-              }
-              className="absolute inset-0 h-full w-full"
+              onError={() => {
+                setStreamStatus("unavailable");
+                setIsBuffering(false);
+                setError(getMediaPlaybackErrorMessage(videoRef.current?.error));
+              }}
+              className="absolute inset-0 h-full w-full bg-black"
+              data-video-background="black"
               style={{
+                backgroundColor: "#000",
                 objectFit:
                   aspect === "fill"
                     ? "cover"
@@ -2396,6 +2498,37 @@ export default function MediaPlayer({
                 filter: `brightness(${brightness})`,
               }}
             />
+            {streamStatus === "connecting" || isBuffering ? (
+              <div
+                role="status"
+                className="pointer-events-none absolute inset-0 z-10 grid place-items-center bg-black/35 px-5 text-center"
+              >
+                <div className="flex flex-col items-center gap-3">
+                  <LoaderCircle className="size-10 animate-spin text-primary" />
+                  <p className="text-sm text-white/80">
+                    {streamStatus === "connecting"
+                      ? `Connecting to ${source.title}...`
+                      : `Buffering ${source.title}...`}
+                  </p>
+                </div>
+              </div>
+            ) : streamStatus === "unavailable" ? (
+              <div
+                role="status"
+                className="absolute inset-0 z-10 grid place-items-center bg-black/70 px-5 text-center"
+              >
+                <div className="flex max-w-sm flex-col items-center gap-3">
+                  <p className="font-semibold">Channel unavailable</p>
+                  <p className="text-sm text-white/70">
+                    This channel could not be reached or played. Check the
+                    stream link or try again.
+                  </p>
+                  <Button type="button" onClick={retryStream}>
+                    Retry channel
+                  </Button>
+                </div>
+              </div>
+            ) : null}
             {gestureFeedback && (
               <div className="pointer-events-none absolute inset-0 z-10 grid place-items-center">
                 <span className="rounded-full bg-black/70 px-4 py-2 text-sm font-medium text-white">
@@ -2483,6 +2616,140 @@ export default function MediaPlayer({
                         </div>
                       )}
                     </div>
+                    <Button
+                      type="button"
+                      variant="ghost"
+                      size="sm"
+                      aria-label="Channel information"
+                      aria-expanded={infoOpen}
+                      onClick={() => {
+                        setInfoOpen((open) => !open);
+                        setQualityMenuOpen(false);
+                        revealControls();
+                      }}
+                      className="gap-1 rounded-full border border-white/15 bg-black/45 text-white backdrop-blur-md hover:bg-white/20 hover:text-white"
+                    >
+                      <Info className="size-4" />
+                      Info
+                    </Button>
+                    <div className="relative">
+                      <Button
+                        type="button"
+                        variant="ghost"
+                        size="sm"
+                        aria-label={`Stream quality: ${qualityLabel}`}
+                        aria-expanded={qualityMenuOpen}
+                        disabled={!source.isHls || qualityOptions.length === 0}
+                        onClick={() => {
+                          setQualityMenuOpen((open) => !open);
+                          setInfoOpen(false);
+                          revealControls();
+                        }}
+                        className="gap-1 rounded-full border border-white/15 bg-black/45 text-white backdrop-blur-md hover:bg-white/20 hover:text-white"
+                      >
+                        <span>{qualityLabel}</span>
+                        {qualityOptions.length > 0 && (
+                          <ChevronDown className="size-3.5" />
+                        )}
+                      </Button>
+                      {qualityMenuOpen && source.isHls && (
+                        <div
+                          role="menu"
+                          aria-label="Stream quality"
+                          className="absolute top-11 left-0 z-30 min-w-32 rounded-xl border border-white/10 bg-background/95 p-1 text-foreground shadow-xl backdrop-blur-xl"
+                        >
+                          <button
+                            type="button"
+                            role="menuitemradio"
+                            aria-checked={currentQuality === -1}
+                            onClick={() => {
+                              if (hlsInstanceRef.current) {
+                                hlsInstanceRef.current.currentLevel = -1;
+                                setCurrentQuality(-1);
+                              }
+                              setQualityMenuOpen(false);
+                              revealControls();
+                            }}
+                            className="flex w-full items-center justify-between gap-4 rounded-lg px-3 py-2.5 text-left text-sm hover:bg-muted"
+                          >
+                            Auto
+                            {currentQuality === -1 && (
+                              <Check className="size-4 text-primary" />
+                            )}
+                          </button>
+                          {qualityOptions
+                            .filter(
+                              (option, index, options) =>
+                                options.findIndex(
+                                  (candidate) =>
+                                    candidate.height === option.height,
+                                ) === index,
+                            )
+                            .map((option) => (
+                              <button
+                                key={`${option.index}-${option.height}`}
+                                type="button"
+                                role="menuitemradio"
+                                aria-checked={currentQuality === option.index}
+                                disabled={
+                                  !source.isHls || qualityOptions.length === 0
+                                }
+                                onClick={() => {
+                                  if (hlsInstanceRef.current) {
+                                    hlsInstanceRef.current.currentLevel =
+                                      option.index;
+                                    setCurrentQuality(option.index);
+                                  }
+                                  setQualityMenuOpen(false);
+                                  revealControls();
+                                }}
+                                className="flex w-full items-center justify-between gap-4 rounded-lg px-3 py-2.5 text-left text-sm hover:bg-muted disabled:opacity-50"
+                              >
+                                {option.height}p
+                                {currentQuality === option.index && (
+                                  <Check className="size-4 text-primary" />
+                                )}
+                              </button>
+                            ))}
+                        </div>
+                      )}
+                    </div>
+                    {infoOpen && (
+                      <div
+                        role="dialog"
+                        aria-label="Channel information"
+                        className="absolute top-14 left-12 z-30 w-[min(20rem,calc(100vw-6rem))] rounded-xl border border-white/10 bg-background/95 p-3 text-sm text-foreground shadow-xl backdrop-blur-xl"
+                      >
+                        <p className="font-semibold">{source.title}</p>
+                        {source.channelGroup && (
+                          <p className="mt-1 text-muted-foreground">
+                            Group: {source.channelGroup}
+                          </p>
+                        )}
+                        {channelNumber && (
+                          <p className="mt-1 text-muted-foreground">
+                            Channel: {channelNumber}
+                          </p>
+                        )}
+                        <p className="mt-1 text-muted-foreground">
+                          Status:{" "}
+                          {streamStatus === "available"
+                            ? "Available"
+                            : streamStatus === "unavailable"
+                              ? "Unavailable"
+                              : "Connecting"}
+                        </p>
+                      </div>
+                    )}
+                    {streamStatus === "available" && (
+                      <span
+                        role="status"
+                        className="inline-flex items-center gap-1.5 rounded-full border border-emerald-300/25 bg-emerald-400/10 px-2.5 py-1 text-xs text-emerald-200"
+                      >
+                        <span className="size-1.5 rounded-full bg-emerald-400" />
+                        Available
+                      </span>
+                    )}
                     {videoQueue.length > 0 && onSelectVideoTrack && (
                       <div className="relative min-w-0">
                         <Button
@@ -2548,6 +2815,39 @@ export default function MediaPlayer({
                     )}
                   </div>
                   <div className="flex shrink-0 items-center gap-1 rounded-full border border-white/10 bg-black/45 p-1 text-white shadow-lg backdrop-blur-md">
+                    {channelNumber && (
+                      <span className="px-1 text-center leading-tight sm:px-2">
+                        <span className="block text-[10px] text-white/55">
+                          CH
+                        </span>
+                        <span className="text-sm font-semibold tabular-nums">
+                          {channelNumber}
+                        </span>
+                      </span>
+                    )}
+                    {onToggleChannelFavorite && (
+                      <Button
+                        type="button"
+                        variant="ghost"
+                        size="icon-sm"
+                        aria-label={
+                          isChannelFavorite
+                            ? `Remove ${source.title} from favorites`
+                            : `Add ${source.title} to favorites`
+                        }
+                        aria-pressed={isChannelFavorite}
+                        onClick={onToggleChannelFavorite}
+                        className="text-white hover:bg-white/20 hover:text-white"
+                      >
+                        <Heart
+                          className={
+                            isChannelFavorite
+                              ? "fill-current text-rose-400"
+                              : ""
+                          }
+                        />
+                      </Button>
+                    )}
                     {videoQueueIndex >= 0 && (
                       <Button
                         type="button"
