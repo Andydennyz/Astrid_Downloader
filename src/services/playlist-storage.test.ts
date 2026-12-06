@@ -1,8 +1,10 @@
 import { beforeEach, describe, expect, it } from "vitest";
 import type { SavedPlaylist } from "@/lib/m3u-playlist.ts";
 import {
+  CHANNEL_FAVORITES_STORAGE_KEY,
   loadPlaylists,
   PLAYLIST_STORAGE_KEY,
+  saveChannelFavorite,
   savePlaylists,
 } from "./playlist-storage.ts";
 
@@ -54,5 +56,20 @@ describe("playlist storage", () => {
     );
 
     expect(loadPlaylists()[0]?.channels[0]?.isFavorite).toBe(false);
+  });
+
+  it("persists channel favorites separately and lets explicit removal override legacy data", () => {
+    savePlaylists([playlist]);
+    saveChannelFavorite(playlist.id, playlist.channels[0]!.url, false);
+
+    expect(loadPlaylists()[0]?.channels[0]?.isFavorite).toBe(false);
+    expect(
+      JSON.parse(
+        window.localStorage.getItem(CHANNEL_FAVORITES_STORAGE_KEY) ?? "{}",
+      ),
+    ).toEqual({ '["playlist-1","https://example.com/news.m3u8"]': false });
+
+    saveChannelFavorite(playlist.id, playlist.channels[0]!.url, true);
+    expect(loadPlaylists()[0]?.channels[0]?.isFavorite).toBe(true);
   });
 });

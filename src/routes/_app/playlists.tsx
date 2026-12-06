@@ -11,7 +11,11 @@ import {
   type SavedPlaylist,
 } from "@/lib/m3u-playlist.ts";
 import { prepareRemoteMediaSource } from "@/lib/media-player.ts";
-import { loadPlaylists, savePlaylists } from "@/services/playlist-storage.ts";
+import {
+  loadPlaylists,
+  saveChannelFavorite,
+  savePlaylists,
+} from "@/services/playlist-storage.ts";
 
 type PlaylistTab = "added" | "favorites" | "channel-favorites";
 
@@ -64,7 +68,11 @@ function PlaylistChannelRow({
         aria-pressed={isFavorite}
         onClick={onToggleFavorite}
       >
-        <Heart className={isFavorite ? "fill-current text-rose-500" : ""} />
+        <Heart
+          className={
+            isFavorite ? "favorite-pop fill-current text-rose-500" : ""
+          }
+        />
       </Button>
       <Button
         type="button"
@@ -304,19 +312,25 @@ export function PlaylistsPage() {
     const channel = playlist?.channels.find((item) => item.id === channelId);
     if (!playlist || !channel) return;
     const isFavorite = !(channel.isFavorite ?? false);
-    const saved = persistPlaylists(
-      playlists.map((item) =>
-        item.id === playlistId
-          ? {
-              ...item,
-              channels: item.channels.map((entry) =>
-                entry.id === channelId ? { ...entry, isFavorite } : entry,
-              ),
-            }
-          : item,
-      ),
-    );
-    if (!saved) return;
+    try {
+      saveChannelFavorite(playlistId, channel.url, isFavorite);
+      setPlaylists((current) =>
+        current.map((item) =>
+          item.id === playlistId
+            ? {
+                ...item,
+                channels: item.channels.map((entry) =>
+                  entry.id === channelId ? { ...entry, isFavorite } : entry,
+                ),
+              }
+            : item,
+        ),
+      );
+      setError(null);
+    } catch (caughtError) {
+      setError(getErrorMessage(caughtError));
+      return;
+    }
     setPlaying((current) =>
       current?.playlistId === playlistId && current.channelId === channelId
         ? { ...current, isFavorite }
@@ -566,7 +580,7 @@ export function PlaylistsPage() {
         </div>
       )}
 
-      {selectedPlaylist && (
+      {selectedPlaylist && tab !== "channel-favorites" && (
         <Panel>
           <PanelHeader
             title={selectedPlaylist.title}

@@ -2825,29 +2825,6 @@ export default function MediaPlayer({
                         </span>
                       </span>
                     )}
-                    {onToggleChannelFavorite && (
-                      <Button
-                        type="button"
-                        variant="ghost"
-                        size="icon-sm"
-                        aria-label={
-                          isChannelFavorite
-                            ? `Remove ${source.title} from favorites`
-                            : `Add ${source.title} to favorites`
-                        }
-                        aria-pressed={isChannelFavorite}
-                        onClick={onToggleChannelFavorite}
-                        className="text-white hover:bg-white/20 hover:text-white"
-                      >
-                        <Heart
-                          className={
-                            isChannelFavorite
-                              ? "fill-current text-rose-400"
-                              : ""
-                          }
-                        />
-                      </Button>
-                    )}
                     {videoQueueIndex >= 0 && (
                       <Button
                         type="button"
@@ -2938,13 +2915,38 @@ export default function MediaPlayer({
                   : "pointer-events-none opacity-0"
               }`}
             >
-              <div className="min-w-0">
-                <h2 className="truncate text-lg font-bold sm:text-xl">
-                  {source.title}
-                </h2>
-                <p className="mt-0.5 truncate text-sm text-white/65">
-                  {source.creator || "Video"}
-                </p>
+              <div className="flex min-w-0 items-center justify-between gap-3">
+                <div className="min-w-0">
+                  <h2 className="truncate text-lg font-bold sm:text-xl">
+                    {source.title}
+                  </h2>
+                  <p className="mt-0.5 truncate text-sm text-white/65">
+                    {source.creator || "Video"}
+                  </p>
+                </div>
+                {onToggleChannelFavorite && (
+                  <Button
+                    type="button"
+                    variant="ghost"
+                    size="icon"
+                    aria-label={
+                      isChannelFavorite
+                        ? `Remove ${source.title} from favorites`
+                        : `Add ${source.title} to favorites`
+                    }
+                    aria-pressed={isChannelFavorite}
+                    onClick={onToggleChannelFavorite}
+                    className="shrink-0 rounded-full bg-black/35 text-white hover:bg-white/15 hover:text-white"
+                  >
+                    <Heart
+                      className={
+                        isChannelFavorite
+                          ? "favorite-pop fill-current text-rose-400"
+                          : ""
+                      }
+                    />
+                  </Button>
+                )}
               </div>
 
               <div className="flex items-center gap-3 text-xs text-white/75">

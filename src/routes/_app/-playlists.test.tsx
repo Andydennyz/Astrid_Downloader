@@ -1,6 +1,9 @@
 import { cleanup, fireEvent, render, screen } from "@testing-library/react";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
-import { savePlaylists } from "@/services/playlist-storage.ts";
+import {
+  CHANNEL_FAVORITES_STORAGE_KEY,
+  savePlaylists,
+} from "@/services/playlist-storage.ts";
 
 vi.mock("@/components/media-player-dialog.tsx", () => ({
   default: ({
@@ -104,12 +107,18 @@ describe("M3U playlists", () => {
         name: "Add Sample TV to favorite channels",
       }),
     );
+    const favoritedHeart = screen
+      .getByRole("button", {
+        name: "Remove Sample TV from favorite channels",
+      })
+      .querySelector("svg");
+    expect(favoritedHeart).toHaveClass("favorite-pop");
     fireEvent.click(screen.getByRole("tab", { name: "Favorite channels (1)" }));
 
-    expect(screen.getAllByText("Sample TV").length).toBeGreaterThan(0);
-    expect(window.localStorage.getItem("mediadock.playlists.v1")).toContain(
-      '"isFavorite":true',
-    );
+    expect(screen.getAllByText("Sample TV")).toHaveLength(1);
+    expect(
+      window.localStorage.getItem(CHANNEL_FAVORITES_STORAGE_KEY),
+    ).toContain("true");
   });
 
   it("passes M3U channel metadata to the player and supports favoriting there", async () => {
@@ -135,5 +144,8 @@ describe("M3U playlists", () => {
       screen.getByRole("button", { name: "Toggle channel favorite" }),
     );
     expect(screen.getByText("Favorite channel")).toBeVisible();
+    expect(
+      window.localStorage.getItem(CHANNEL_FAVORITES_STORAGE_KEY),
+    ).toContain("true");
   });
 });

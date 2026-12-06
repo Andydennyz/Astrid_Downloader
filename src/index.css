@@ -211,6 +211,22 @@
   animation: qr-scan-sweep 1.8s ease-in-out infinite;
 }
 
+@keyframes favorite-pop {
+  0% {
+    transform: scale(0.65);
+  }
+  65% {
+    transform: scale(1.25);
+  }
+  100% {
+    transform: scale(1);
+  }
+}
+
+.favorite-pop {
+  animation: favorite-pop 260ms cubic-bezier(0.2, 0.8, 0.2, 1);
+}
+
 @media (prefers-reduced-motion: reduce) {
   .download-progress-indicator {
     animation: none;
@@ -218,6 +234,10 @@
   }
 
   .qr-scan-line {
+    animation: none;
+  }
+
+  .favorite-pop {
     animation: none;
   }
 }

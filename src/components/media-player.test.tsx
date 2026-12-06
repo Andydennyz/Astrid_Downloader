@@ -298,9 +298,11 @@ describe("MediaPlayer resume playback", () => {
     );
     expect(screen.getByText("Channel: 10010")).toBeVisible();
     expect(screen.getByText("Group: News")).toBeVisible();
-    fireEvent.click(
-      screen.getByRole("button", { name: "Add Test video to favorites" }),
-    );
+    const favoriteButton = screen.getByRole("button", {
+      name: "Add Test video to favorites",
+    });
+    expect(favoriteButton.closest("section")).not.toBeNull();
+    fireEvent.click(favoriteButton);
 
     expect(toggleFavorite).toHaveBeenCalledOnce();
   });
