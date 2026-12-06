@@ -382,6 +382,7 @@ private class ProjectorServer(
     private val sockets = CopyOnWriteArrayList<WebSocket>()
     private val infoAttemptLock = Any()
     private val failedInfoAttempts = mutableMapOf<String, ArrayDeque<Long>>()
+    @Volatile private var lastPlaybackEvent: String? = null
 
     override fun openWebSocket(session: NanoHTTPD.IHTTPSession): WebSocket {
         return ProjectorWebSocket(session)
@@ -516,6 +517,10 @@ private class ProjectorServer(
     }
 
     fun broadcast(event: String): Int {
+        val payload = JSONObject(event)
+        if (payload.optString("type") == "PLAYBACK_STATE") {
+            lastPlaybackEvent = event
+        }
         var delivered = 0
         for (socket in sockets) {
             try {
@@ -595,6 +600,10 @@ private class ProjectorServer(
                             .put("senderId", "host")
                             .toString()
                     )
+                }
+                if (event.optString("type") == "SYNC_REQUEST") {
+                    lastPlaybackEvent?.let(::send)
+                    return
                 }
                 broadcast(text)
             } catch (_: Exception) {

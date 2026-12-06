@@ -1176,15 +1176,12 @@ function RoomView({
     }
   }, [room]);
 
-  const broadcastHostState = (
-    next: PlaybackState,
-    type: "PLAY" | "PAUSE" | "SEEK" | "RESUME",
-  ) => {
+  const broadcastHostState = (next: PlaybackState) => {
     setState(next);
     void MediaDockProjector.broadcastEvent({
       event: createProjectorEvent(
         {
-          type,
+          type: "PLAYBACK_STATE",
           senderId: "host",
           roomId: room.roomId,
           token: room.token,
@@ -1235,6 +1232,10 @@ function RoomView({
       <div className="grid gap-5 xl:grid-cols-[minmax(0,1fr)_320px]">
         <Panel className="overflow-hidden">
           <MediaPlayer
+            synchronizedPlayback={state}
+            onPlaybackStateChange={
+              isHost ? (next) => broadcastHostState(next) : undefined
+            }
             source={{
               url: streamUrl,
               title: room.media.libraryItem.title,
@@ -1305,7 +1306,6 @@ function RoomView({
                           playing: true,
                           serverTimestamp: Date.now(),
                         },
-                        "PLAY",
                       )
                     }
                   >
@@ -1320,7 +1320,6 @@ function RoomView({
                           playing: false,
                           serverTimestamp: Date.now(),
                         },
-                        "PAUSE",
                       )
                     }
                   >
@@ -1335,7 +1334,6 @@ function RoomView({
                           position: Math.max(0, state.position - 10),
                           serverTimestamp: Date.now(),
                         },
-                        "SEEK",
                       )
                     }
                     className="col-span-2"
@@ -1351,7 +1349,6 @@ function RoomView({
                           position: state.position + 10,
                           serverTimestamp: Date.now(),
                         },
-                        "SEEK",
                       )
                     }
                     className="col-span-2"

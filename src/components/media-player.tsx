@@ -68,6 +68,18 @@ import { searchTrackLyrics, type TrackLyrics } from "@/services/lyrics.ts";
 
 type MediaPlayerProps = {
   source: RemoteMediaSource & { title: string };
+  synchronizedPlayback?: {
+    position: number;
+    playing: boolean;
+    playbackRate: number;
+    serverTimestamp: number;
+  };
+  onPlaybackStateChange?: (state: {
+    position: number;
+    playing: boolean;
+    playbackRate: number;
+    serverTimestamp: number;
+  }) => void;
   isChannelFavorite?: boolean;
   onToggleChannelFavorite?: () => void;
   channelNumber?: string;
@@ -173,6 +185,8 @@ function formatTime(seconds: number): string {
 
 export default function MediaPlayer({
   source,
+  synchronizedPlayback,
+  onPlaybackStateChange,
   isChannelFavorite,
   onToggleChannelFavorite,
   channelNumber,
@@ -216,6 +230,7 @@ export default function MediaPlayer({
   const audioGainRef = useRef<GainNode | null>(null);
   const audioSourceConnected = useRef(false);
   const lastNativePlaybackSync = useRef(0);
+  const lastProjectorPlaybackSync = useRef(0);
   const suppressNativePlaybackSync = useRef(false);
   const onNavigateAudioTrackRef = useRef(onNavigateAudioTrack);
   const lyricsRequest = useRef<AbortController | null>(null);
@@ -731,6 +746,7 @@ export default function MediaPlayer({
     setStreamStatus("available");
     setIsBuffering(false);
     if (player?.videoHeight) setVideoHeight(player.videoHeight);
+    if (synchronizedPlayback && !synchronizedPlayback.playing) return;
     const sourceKey = positionKey ?? source.url;
     if (!player || autoplaySourceKey.current === sourceKey) return;
     autoplaySourceKey.current = sourceKey;
@@ -743,6 +759,49 @@ export default function MediaPlayer({
       );
     });
   };
+
+  const emitPlaybackState = (
+    player: HTMLVideoElement,
+    force = false,
+  ) => {
+    if (!onPlaybackStateChange) return;
+    const now = Date.now();
+    if (!force && now - lastProjectorPlaybackSync.current < 1000) return;
+    lastProjectorPlaybackSync.current = now;
+    onPlaybackStateChange({
+      position: player.currentTime,
+      playing: !player.paused,
+      playbackRate: player.playbackRate,
+      serverTimestamp: now,
+    });
+  };
+
+  useEffect(() => {
+    const player = videoRef.current;
+    if (!player || !synchronizedPlayback || source.element !== "video") return;
+
+    const elapsed = synchronizedPlayback.playing
+      ? Math.max(0, Date.now() - synchronizedPlayback.serverTimestamp) / 1000
+      : 0;
+    const targetPosition =
+      synchronizedPlayback.position +
+      elapsed * synchronizedPlayback.playbackRate;
+    if (Math.abs(player.currentTime - targetPosition) > 0.75) {
+      player.currentTime = targetPosition;
+    }
+    player.playbackRate = synchronizedPlayback.playbackRate;
+    if (synchronizedPlayback.playing && player.paused) {
+      void player.play().catch((caughtError: unknown) =>
+        setError(
+          caughtError instanceof Error
+            ? `Synchronized playback could not start: ${caughtError.message}`
+            : "Synchronized playback could not start. Tap play to continue.",
+        ),
+      );
+    } else if (!synchronizedPlayback.playing && !player.paused) {
+      player.pause();
+    }
+  }, [source.element, synchronizedPlayback]);
 
   const retryStream = () => {
     setError(null);
@@ -2444,7 +2503,7 @@ export default function MediaPlayer({
             <video
               ref={videoRef}
               controls={false}
-              autoPlay
+              autoPlay={!synchronizedPlayback || synchronizedPlayback.playing}
               loop={preferences.repeatMode === "one"}
               playsInline
               preload="metadata"
@@ -2453,6 +2512,7 @@ export default function MediaPlayer({
               onPlay={() => {
                 setIsPlaying(true);
                 revealControls();
+                if (videoRef.current) emitPlaybackState(videoRef.current, true);
               }}
               onPlaying={(event) => {
                 setStreamStatus("available");
@@ -2467,11 +2527,18 @@ export default function MediaPlayer({
               }}
               onWaiting={() => setIsBuffering(true)}
               onStalled={() => setIsBuffering(true)}
-              onPause={handlePause}
+              onPause={() => {
+                handlePause();
+                if (videoRef.current) emitPlaybackState(videoRef.current, true);
+              }}
               onCanPlay={handleVideoCanPlay}
               onLoadedData={captureVideoPoster}
               onLoadedMetadata={handleLoadedMetadata}
-              onTimeUpdate={handleTimeUpdate}
+              onTimeUpdate={(event) => {
+                handleTimeUpdate();
+                emitPlaybackState(event.currentTarget);
+              }}
+              onSeeked={(event) => emitPlaybackState(event.currentTarget, true)}
               onVolumeChange={(event) => {
                 if (!isAndroid) setVolume(event.currentTarget.volume);
               }}
