@@ -303,6 +303,7 @@ internal class MediaDockTransferEngine private constructor(context: Context) {
         )
         ioExecutor.execute {
             val socketHolder = arrayOfNulls<Socket>(1)
+            var transferStage = "preparing file checksums"
             try {
                 val files = refs.map { source ->
                     val digest = digestUri(source.uri, id)
@@ -327,6 +328,7 @@ internal class MediaDockTransferEngine private constructor(context: Context) {
                     )
                 )
                 ensureNotCancelled(id)
+                transferStage = "connecting to ${target.name}"
                 emitTransfer(
                     "transfer-update",
                     id,
@@ -345,6 +347,7 @@ internal class MediaDockTransferEngine private constructor(context: Context) {
                     java.net.InetSocketAddress(target.address, target.port),
                     CONNECT_TIMEOUT_MS
                 )
+                transferStage = "establishing a secure connection to ${target.name}"
                 val socket = createPinnedClient(target.fingerprint).socketFactory.createSocket(
                     rawSocket,
                     target.address,
@@ -358,6 +361,7 @@ internal class MediaDockTransferEngine private constructor(context: Context) {
                 socket.enabledProtocols = supportedTlsProtocols(socket.enabledProtocols)
                 socket.startHandshake()
 
+                transferStage = "requesting approval from ${target.name}"
                 writeJson(
                     socket.outputStream,
                     JSONObject()
@@ -397,6 +401,7 @@ internal class MediaDockTransferEngine private constructor(context: Context) {
                 )
                 var transferred = 0L
                 files.forEach { file ->
+                    transferStage = "sending ${file.name} to ${target.name}"
                     resolver.openInputStream(file.uri ?: throw TransferException("The selected file is no longer available."))?.use { input ->
                         transferBytes(
                             input,
@@ -417,6 +422,7 @@ internal class MediaDockTransferEngine private constructor(context: Context) {
                             )
                         }
                     } ?: throw TransferException("The selected file is no longer available.")
+                    transferStage = "waiting for ${target.name} to verify ${file.name}"
                     val result = readJson(socket.inputStream)
                     if (!result.optBoolean("verified")) {
                         throw TransferException(
@@ -436,7 +442,7 @@ internal class MediaDockTransferEngine private constructor(context: Context) {
                     refs.map { it.name },
                     total,
                     status,
-                    error.message ?: "The transfer failed."
+                    "$transferStage: ${error.message ?: "The transfer failed."}"
                 )
             } finally {
                 activeSockets.remove(id)?.closeQuietly()
@@ -698,11 +704,13 @@ internal class MediaDockTransferEngine private constructor(context: Context) {
             val preparedFiles = prepareReceiveFiles(socket, incoming)
             receiveFiles(socket, incoming, preparedFiles)
         } catch (error: Exception) {
-            if (pending == null) {
+            val failureMessage =
+                error.message ?: "The transfer request could not be processed."
+            if (pending == null || !pending.accepted) {
                 try {
                     writeJson(
                         socket.outputStream,
-                        response(false, error.message ?: "The transfer request could not be processed.")
+                        response(false, failureMessage)
                     )
                 } catch (_: Exception) {
                     Unit
@@ -718,7 +726,7 @@ internal class MediaDockTransferEngine private constructor(context: Context) {
                         it.files.map { file -> file.name },
                         it.totalBytes,
                         if (cancelledTransfers.remove(id)) "cancelled" else "failed",
-                        error.message ?: "The transfer failed."
+                        failureMessage
                     )
                 }
             }
