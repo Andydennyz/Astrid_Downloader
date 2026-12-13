@@ -240,7 +240,7 @@ function createHttpConnectivityService(): ConnectivityService {
           cache: "no-store",
           signal: controller.signal,
         });
-        return response.ok;
+        return response.ok || response.status === 429;
       } catch {
         return false;
       } finally {

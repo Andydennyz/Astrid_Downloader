@@ -1,4 +1,4 @@
-import { beforeEach, describe, expect, it } from "vitest";
+import { beforeEach, describe, expect, it, vi } from "vitest";
 import type { DownloadJob, HistoryEntry } from "./types.ts";
 import {
   clearLocalHistory,
@@ -45,6 +45,34 @@ describe("device history storage", () => {
     saveLocalHistory([localEntry]);
     clearLocalHistory();
     expect(window.localStorage.getItem(HISTORY_STORAGE_KEY)).toBe("[]");
+  });
+
+  it("bounds the local history cache", () => {
+    const entries = Array.from({ length: 300 }, (_, index) => ({
+      ...localEntry,
+      id: `hist_${index}`,
+    }));
+
+    saveLocalHistory(entries);
+
+    expect(loadLocalHistory()).toHaveLength(250);
+  });
+
+  it("shrinks the cache when browser storage is full", () => {
+    const entries = Array.from({ length: 300 }, (_, index) => ({
+      ...localEntry,
+      id: `hist_${index}`,
+    }));
+    const setItem = vi.spyOn(Storage.prototype, "setItem");
+    setItem.mockImplementationOnce(() => {
+      throw new DOMException("Storage full", "QuotaExceededError");
+    });
+
+    saveLocalHistory(entries);
+
+    expect(setItem).toHaveBeenCalledTimes(2);
+    expect(loadLocalHistory()).toHaveLength(50);
+    setItem.mockRestore();
   });
 
   it("prefers database rows when merging metadata with the same id", () => {

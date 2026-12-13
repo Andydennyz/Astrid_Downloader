@@ -1068,6 +1068,18 @@ describe("HTTP service authentication", () => {
     );
   });
 
+  it("treats a rate-limited health check as a reachable backend", async () => {
+    vi.stubEnv("DEV", false);
+    const fetchMock = vi.fn().mockResolvedValue(
+      new Response(null, { status: 429 }),
+    );
+    vi.stubGlobal("fetch", fetchMock);
+
+    await expect(
+      createHttpServices().connectivity.checkBackend(),
+    ).resolves.toBe(true);
+  });
+
   it("sends the current Supabase access token with media analysis", async () => {
     getSupabaseSession.mockResolvedValue({ access_token: "test-access-token" });
     const fetchMock = vi.fn().mockResolvedValue(

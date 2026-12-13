@@ -8,6 +8,9 @@ import type {
 
 export const HISTORY_STORAGE_KEY = "mediadock.history.v1";
 
+const MAX_LOCAL_HISTORY_ENTRIES = 250;
+const QUOTA_FALLBACK_HISTORY_ENTRIES = 50;
+
 const PLATFORM_HOSTS: ReadonlyArray<{
   platform: Platform;
   hosts: readonly string[];
@@ -82,7 +85,40 @@ export function saveLocalHistory(entries: HistoryEntry[]) {
   if (typeof window === "undefined") {
     throw new Error("Download history can only be saved in a browser.");
   }
-  window.localStorage.setItem(HISTORY_STORAGE_KEY, JSON.stringify(entries));
+  const boundedEntries = entries.slice(0, MAX_LOCAL_HISTORY_ENTRIES);
+  try {
+    window.localStorage.setItem(
+      HISTORY_STORAGE_KEY,
+      JSON.stringify(boundedEntries),
+    );
+  } catch (error) {
+    if (!isQuotaExceededError(error)) throw error;
+
+    const fallbackEntries = boundedEntries.slice(
+      0,
+      QUOTA_FALLBACK_HISTORY_ENTRIES,
+    );
+    try {
+      window.localStorage.setItem(
+        HISTORY_STORAGE_KEY,
+        JSON.stringify(fallbackEntries),
+      );
+    } catch (fallbackError) {
+      if (!isQuotaExceededError(fallbackError)) throw fallbackError;
+      window.localStorage.removeItem(HISTORY_STORAGE_KEY);
+      console.warn(
+        "Download history could not be cached because browser storage is full.",
+      );
+    }
+  }
+}
+
+function isQuotaExceededError(error: unknown): boolean {
+  return (
+    error instanceof DOMException &&
+    (error.name === "QuotaExceededError" ||
+      error.name === "NS_ERROR_DOM_QUOTA_REACHED")
+  );
 }
 
 export function mergeHistoryEntries(

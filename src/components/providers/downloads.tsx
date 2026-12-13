@@ -32,6 +32,7 @@ type StatusStream = {
 
 const RECENT_COMPLETION_WINDOW_MS = 2 * 60 * 1000;
 const DEVICE_SAVE_RETRY_DELAYS_MS = [30_000, 60_000] as const;
+const ACCEPTED_JOB_RECOVERY_WINDOW_MS = 5_000;
 
 type FailedDeviceSave = {
   attempt: number;
@@ -115,6 +116,20 @@ function downloadJobsAreEqual(previous: DownloadJob[], next: DownloadJob[]) {
         JSON.stringify(job.request) === JSON.stringify(nextJob.request)
       );
     })
+  );
+}
+
+function matchesAcceptedDownload(
+  job: DownloadJob,
+  request: DownloadJob["request"],
+  startedAt: number,
+) {
+  const createdAt = Date.parse(job.createdAt);
+  return (
+    Number.isFinite(createdAt) &&
+    createdAt >= startedAt - ACCEPTED_JOB_RECOVERY_WINDOW_MS &&
+    job.request.sourceUrl === request.sourceUrl &&
+    JSON.stringify(job.request.selection) === JSON.stringify(request.selection)
   );
 }
 
@@ -474,6 +489,7 @@ export default function DownloadsProvider({
           });
           return null;
         }
+        const startedAt = Date.now();
         try {
           const services = getServices();
           const reachable = await services.connectivity.checkBackend();
@@ -530,12 +546,26 @@ export default function DownloadsProvider({
           await syncJobs();
           return job;
         } catch (error) {
-          if (
-            typeof navigator !== "undefined" &&
-            navigator.onLine &&
-            isBackendUnavailableError(error)
-          ) {
-            reportBackendReachable(false);
+          if (isBackendUnavailableError(error)) {
+            const services = getServices();
+            const reachable = await services.connectivity.checkBackend();
+            reportBackendReachable(reachable);
+            if (reachable) {
+              try {
+                const acceptedJob = (await services.downloads.list()).find(
+                  (job) =>
+                    matchesAcceptedDownload(job, request, startedAt),
+                );
+                if (acceptedJob) {
+                  await syncJobs();
+                  return acceptedJob;
+                }
+              } catch {
+                // Keep the original download error when queue recovery fails.
+              }
+              toast.error(errorMessage(error, "Could not start the download."));
+              return null;
+            }
           }
           toast.error(
             onlineServiceErrorMessage(error, "Could not start the download."),

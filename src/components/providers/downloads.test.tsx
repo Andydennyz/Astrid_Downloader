@@ -3,24 +3,38 @@ import { act, render, screen } from "@testing-library/react";
 import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import type { DownloadJob } from "@/services/types.ts";
+import { ServiceError } from "@/services/errors.ts";
 
-const { list, saveCompletedFile } = vi.hoisted(() => ({
+const {
+  list,
+  start,
+  checkBackend,
+  getFolderName,
+  saveCompletedFile,
+} = vi.hoisted(() => ({
   list: vi.fn(),
+  start: vi.fn(),
+  checkBackend: vi.fn(),
+  getFolderName: vi.fn(),
   saveCompletedFile: vi.fn(),
 }));
 
 vi.mock("@/services/index.ts", () => ({
   getServices: () => ({
-    downloads: { list },
+    downloads: { list, start },
+    connectivity: { checkBackend },
     fileSystem: {
-      getFolderName: vi.fn().mockResolvedValue(null),
+      getFolderName,
       saveCompletedFile,
     },
     library: { list: vi.fn().mockResolvedValue([]) },
   }),
 }));
 
-import { DownloadsContext } from "@/hooks/use-downloads.ts";
+import {
+  DownloadsContext,
+  type DownloadsContextValue,
+} from "@/hooks/use-downloads.ts";
 import { NetworkStatusContext } from "@/components/providers/network-status-context.ts";
 import DownloadsProvider from "./downloads.tsx";
 
@@ -88,6 +102,10 @@ function renderDownloadsProbe(
 beforeEach(() => {
   vi.useFakeTimers();
   vi.clearAllMocks();
+  list.mockResolvedValue([]);
+  start.mockResolvedValue(createJob("queued"));
+  checkBackend.mockResolvedValue(true);
+  getFolderName.mockResolvedValue("browser-downloads");
   Object.defineProperty(document, "visibilityState", {
     configurable: true,
     value: "visible",
@@ -104,6 +122,46 @@ afterEach(() => {
 });
 
 describe("DownloadsProvider polling", () => {
+  it("recovers an accepted download when the response fails", async () => {
+    const acceptedJob = {
+      ...createJob("queued"),
+      createdAt: new Date().toISOString(),
+    };
+    start.mockRejectedValueOnce(
+      new ServiceError("UNAVAILABLE", "Download endpoint failed."),
+    );
+    list.mockResolvedValue([acceptedJob]);
+    let context: DownloadsContextValue | null = null;
+
+    function Probe() {
+      context = useContext(DownloadsContext);
+      return null;
+    }
+
+    const queryClient = new QueryClient({
+      defaultOptions: { queries: { retry: false } },
+    });
+    render(
+      <QueryClientProvider client={queryClient}>
+        <DownloadsProvider>
+          <Probe />
+        </DownloadsProvider>
+      </QueryClientProvider>,
+    );
+    await act(async () => {
+      await Promise.resolve();
+    });
+
+    let result: DownloadJob | null = null;
+    await act(async () => {
+      result = await context?.start(acceptedJob.request) ?? null;
+    });
+
+    expect(result).toEqual(acceptedJob);
+    expect(checkBackend).toHaveBeenCalledTimes(2);
+    expect(start).toHaveBeenCalledOnce();
+  });
+
   it("notifies when the backend becomes unavailable and recovers", async () => {
     list.mockResolvedValue([]);
     const reportBackendReachable = vi.fn();
