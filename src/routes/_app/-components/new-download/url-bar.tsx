@@ -17,6 +17,25 @@ type UrlBarProps = {
   analyzing: boolean;
 };
 
+function normalizeSourceUrl(raw: string): string {
+  try {
+    const url = new URL(/^https?:\/\//i.test(raw) ? raw : `https://${raw}`);
+    url.protocol = "https:";
+    url.hostname = url.hostname.toLowerCase();
+    url.hash = "";
+    for (const key of [...url.searchParams.keys()]) {
+      if (key === "fbclid" || key === "gclid" || key === "si" || key.startsWith("utm_")) {
+        url.searchParams.delete(key);
+      }
+    }
+    url.searchParams.sort();
+    url.pathname = url.pathname.replace(/\/+$/, "") || "/";
+    return url.toString();
+  } catch {
+    return raw.trim();
+  }
+}
+
 /** The large link field with paste, clear, analyze and live validation. */
 export default function UrlBar({ url, onUrlChange, onAnalyze, onClear, analyzing }: UrlBarProps) {
   const [touched, setTouched] = useState(false);
@@ -38,6 +57,18 @@ export default function UrlBar({ url, onUrlChange, onAnalyze, onClear, analyzing
     try {
       const detected = await getServices().clipboard.readSupportedUrl();
       if (!detected || detected === lastDetectedUrl.current || detected === url) return;
+
+      const normalizedDetected = normalizeSourceUrl(detected);
+      const libraryItems = await getServices().library.list();
+      if (
+        libraryItems.some(
+          (item) => normalizeSourceUrl(item.sourceUrl) === normalizedDetected,
+        )
+      ) {
+        lastDetectedUrl.current = detected;
+        return;
+      }
+
       lastDetectedUrl.current = detected;
       onUrlChange(detected);
       toast.info("Clipboard URL detected", { description: "Analyzing the media link…" });

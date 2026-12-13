@@ -206,7 +206,15 @@ export default function DownloadsProvider({
       const nextStatus = new Map<string, DownloadJob["status"]>();
 
       for (const job of nextJobs) {
-        if (job.status === "completed" && job.filePath) {
+        const previous = lastStatus.current.get(job.id);
+        nextStatus.set(job.id, job.status);
+
+        if (
+          previous !== undefined &&
+          ACTIVE_STATUSES.has(previous) &&
+          job.status === "completed" &&
+          job.filePath
+        ) {
           const filename = job.filePath.replace(/\\/g, "/").split("/").pop();
           if (filename) {
             const requestedDestination = job.request.destination;
@@ -222,8 +230,6 @@ export default function DownloadsProvider({
             );
           }
         }
-        const previous = lastStatus.current.get(job.id);
-        nextStatus.set(job.id, job.status);
 
         if (previous !== job.status && previous !== undefined) {
           if (["completed", "failed", "cancelled"].includes(job.status)) {
@@ -266,12 +272,11 @@ export default function DownloadsProvider({
       );
       setError(null);
       setLoading(false);
-      void migrateLegacyLibraryItems();
     } catch (error) {
       setLoading(false);
       setError(errorMessage(error, "Could not refresh the download queue."));
     }
-  }, [migrateLegacyLibraryItems, notify, queryClient, saveCompletedFile]);
+  }, [notify, queryClient, saveCompletedFile]);
 
   useEffect(() => {
     if (typeof window === "undefined") return;
@@ -279,7 +284,7 @@ export default function DownloadsProvider({
     const onFolderChanged = () => {
       attemptedJobs.current.clear();
       attemptedLegacyItems.current.clear();
-      void syncJobs();
+      void syncJobs().then(() => migrateLegacyLibraryItems());
     };
     const statusStream = createPollingStatusStream(syncJobs, () =>
       hasActiveJobs.current ? 2500 : 15000,
@@ -291,7 +296,7 @@ export default function DownloadsProvider({
       window.removeEventListener("astrid:device-folder-changed", onFolderChanged);
       statusStream.stop();
     };
-  }, [syncJobs]);
+  }, [migrateLegacyLibraryItems, syncJobs]);
 
   useEffect(() => {
     if (typeof window === "undefined") return;

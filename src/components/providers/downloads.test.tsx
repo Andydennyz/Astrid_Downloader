@@ -151,18 +151,43 @@ describe("DownloadsProvider polling", () => {
     expect(snapshots).toHaveLength(renderCount);
   });
 
-  it("automatically transfers completed backend files to the selected device folder", async () => {
+  it("does not transfer completed backend files that existed before the app opened", async () => {
     const completed = {
       ...createJob("completed"),
       filePath: "C:\\storage\\media-job-1.mp4",
     };
     list.mockResolvedValue([completed]);
+    renderDownloadsProbe([]);
+
+    await act(async () => {
+      await Promise.resolve();
+      await Promise.resolve();
+    });
+
+    expect(saveCompletedFile).not.toHaveBeenCalled();
+  });
+
+  it("transfers a file when an active download completes", async () => {
+    const downloading = createJob("downloading");
+    const completed = {
+      ...createJob("completed"),
+      filePath: "C:\\storage\\media-job-1.mp4",
+    };
+    list
+      .mockResolvedValueOnce([downloading])
+      .mockResolvedValueOnce([completed]);
     saveCompletedFile.mockResolvedValue("media-job-1.mp4");
     renderDownloadsProbe([]);
 
     await act(async () => {
       await Promise.resolve();
       await Promise.resolve();
+    });
+    await act(async () => {
+      await vi.advanceTimersByTimeAsync(2499);
+    });
+    await act(async () => {
+      await vi.advanceTimersByTimeAsync(1);
     });
 
     expect(saveCompletedFile).toHaveBeenCalledWith(
