@@ -12,6 +12,13 @@ import { getGuestToken } from "../lib/guest.ts";
 import { writeClipboardText } from "../lib/clipboard.ts";
 import { ServiceError } from "./errors.ts";
 import {
+  clearLocalHistory,
+  loadLocalHistory,
+  mergeHistoryEntries,
+  removeLocalHistory,
+  saveLocalHistory,
+} from "./history-storage.ts";
+import {
   BROWSER_DOWNLOADS_MODE,
   chooseDownloadDirectory,
   getDownloadDirectoryName,
@@ -531,19 +538,46 @@ function createHttpLibraryService(): LibraryService {
   };
 }
 
+function isBackendUnavailable(error: unknown) {
+  return (
+    error instanceof ServiceError &&
+    (error.code === "UNAVAILABLE" || error.code === "NETWORK")
+  );
+}
+
 function createHttpHistoryService(): HistoryService {
   return {
     async list() {
-      const payload = await request<Array<Record<string, unknown>>>("history");
-      return payload.map((item) => normalizeHistoryEntry(item));
+      const localEntries = loadLocalHistory();
+      try {
+        const payload =
+          await request<Array<Record<string, unknown>>>("history");
+        const remoteEntries = payload.map((item) =>
+          normalizeHistoryEntry(item),
+        );
+        const entries = mergeHistoryEntries(remoteEntries, localEntries);
+        saveLocalHistory(entries);
+        return entries;
+      } catch (error) {
+        if (!isBackendUnavailable(error)) throw error;
+        return localEntries;
+      }
     },
     async remove(entryId) {
-      await request(`history/${encodeURIComponent(entryId)}`, {
-        method: "DELETE",
-      });
+      try {
+        await request(`history/${encodeURIComponent(entryId)}`, {
+          method: "DELETE",
+        });
+      } catch (error) {
+        if (!(error instanceof ServiceError) || error.code !== "NOT_FOUND") {
+          throw error;
+        }
+      }
+      removeLocalHistory(entryId);
     },
     async clear() {
       await request("history", { method: "DELETE" });
+      clearLocalHistory();
     },
     subscribe() {
       return () => undefined;
