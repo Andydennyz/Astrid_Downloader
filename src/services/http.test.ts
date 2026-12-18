@@ -83,6 +83,10 @@ describe("HTTP service authentication", () => {
   it.each([
     {
       provider: "",
+      expectedBase: "https://astrid-downloader.ethiodeploy.xyz/api/v1",
+    },
+    {
+      provider: "ethiodeploy-legacy",
       expectedBase: "https://astrid-downloader.ethiodeploy.app/api/v1",
     },
     {
@@ -195,7 +199,7 @@ describe("HTTP service authentication", () => {
 
     expect(fetchMock).toHaveBeenNthCalledWith(
       1,
-      "https://astrid-downloader.ethiodeploy.app/api/v1/media/analyze",
+      "https://astrid-downloader.ethiodeploy.xyz/api/v1/media/analyze",
       expect.any(Object),
     );
     expect(fetchMock).toHaveBeenNthCalledWith(
@@ -260,7 +264,7 @@ describe("HTTP service authentication", () => {
     );
     expect(fetchMock).toHaveBeenNthCalledWith(
       2,
-      "https://astrid-downloader.ethiodeploy.app/api/v1/media/analyze",
+      "https://astrid-downloader.ethiodeploy.xyz/api/v1/media/analyze",
       expect.any(Object),
     );
     expect(window.sessionStorage.getItem("astrid-api-backend")).toBeNull();
@@ -296,7 +300,7 @@ describe("HTTP service authentication", () => {
     );
     expect(fetchMock).toHaveBeenNthCalledWith(
       2,
-      "https://astrid-downloader.ethiodeploy.app/api/v1/media/analyze",
+      "https://astrid-downloader.ethiodeploy.xyz/api/v1/media/analyze",
       expect.any(Object),
     );
     expect(window.sessionStorage.getItem("astrid-api-backend")).toBeNull();
@@ -326,7 +330,7 @@ describe("HTTP service authentication", () => {
 
     expect(fetchMock).toHaveBeenNthCalledWith(
       1,
-      "https://astrid-downloader.ethiodeploy.app/api/v1/media/analyze",
+      "https://astrid-downloader.ethiodeploy.xyz/api/v1/media/analyze",
       expect.any(Object),
     );
     expect(fetchMock).toHaveBeenNthCalledWith(
@@ -402,7 +406,7 @@ describe("HTTP service authentication", () => {
     ).rejects.toMatchObject({ code: "NETWORK", message: "Invalid request." });
     expect(fetchMock).toHaveBeenCalledOnce();
     expect(fetchMock).toHaveBeenCalledWith(
-      "https://astrid-downloader.ethiodeploy.app/api/v1/media/analyze",
+      "https://astrid-downloader.ethiodeploy.xyz/api/v1/media/analyze",
       expect.any(Object),
     );
   });
@@ -425,7 +429,7 @@ describe("HTTP service authentication", () => {
     ).rejects.toMatchObject({ code: "UNAVAILABLE" });
     expect(fetchMock).toHaveBeenCalledOnce();
     expect(fetchMock).toHaveBeenCalledWith(
-      "https://astrid-downloader.ethiodeploy.app/api/v1/media/analyze",
+      "https://astrid-downloader.ethiodeploy.xyz/api/v1/media/analyze",
       expect.any(Object),
     );
   });

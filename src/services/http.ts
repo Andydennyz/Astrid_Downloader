@@ -39,7 +39,8 @@ import type {
 } from "./types.ts";
 
 const DEFAULT_API_BASE = "/api/v1";
-const PRODUCTION_API_BASE = "https://astrid-downloader.ethiodeploy.app/api/v1";
+const PRODUCTION_API_BASE = "https://astrid-downloader.ethiodeploy.xyz/api/v1";
+const LEGACY_ETHIODEPLOY_API_BASE = "https://astrid-downloader.ethiodeploy.app/api/v1";
 const SNAPDEPLOY_API_BASE =
   "https://astrid-downloader-10dca.containers.snapdeploy.app/api/v1";
 const FLY_API_BASE = "https://astrid-downloader-api.fly.dev/api/v1";
@@ -82,7 +83,9 @@ function toApiBaseUrl() {
     return DEFAULT_API_BASE;
   }
   if (import.meta.env.DEV) return normalized || DEFAULT_API_BASE;
-  if (import.meta.env.VITE_BACKEND_PROVIDER?.toLowerCase() === "fly") {
+  const provider = import.meta.env.VITE_BACKEND_PROVIDER?.toLowerCase();
+  if (provider === "ethiodeploy-legacy") return LEGACY_ETHIODEPLOY_API_BASE;
+  if (provider === "fly") {
     return normalized || FLY_API_BASE;
   }
   return PRODUCTION_API_BASE;
