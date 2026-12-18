@@ -67,10 +67,20 @@ import {
 import { HISTORY_STORAGE_KEY } from "./history-storage.ts";
 
 describe("HTTP service authentication", () => {
-  beforeEach(() => {
+  beforeEach(async () => {
     vi.stubEnv("VITE_API_BASE_URL", "");
     vi.stubEnv("VITE_BACKEND_URL", "");
     window.localStorage.removeItem(HISTORY_STORAGE_KEY);
+    vi.stubEnv("DEV", false);
+    vi.stubGlobal(
+      "fetch",
+      vi.fn().mockResolvedValue(new Response(null, { status: 200 })),
+    );
+    await createHttpServices().connectivity.checkBackend();
+    vi.unstubAllGlobals();
+    vi.unstubAllEnvs();
+    vi.stubEnv("VITE_API_BASE_URL", "");
+    vi.stubEnv("VITE_BACKEND_URL", "");
   });
 
   afterEach(() => {
@@ -1063,9 +1073,112 @@ describe("HTTP service authentication", () => {
     ).resolves.toBe(true);
 
     expect(fetchMock).toHaveBeenCalledWith(
-      "https://astrid-downloader.ethiodeploy.app/api/v1/health",
+      "https://astrid-downloader.ethiodeploy.xyz/api/v1/health",
       expect.objectContaining({ cache: "no-store" }),
     );
+  });
+
+  it("uses the same-origin API path first and falls back to the running production API", async () => {
+    vi.stubEnv("DEV", false);
+    vi.stubEnv("VITE_API_BASE_URL", "/api/v1");
+    const fetchMock = vi
+      .fn()
+      .mockRejectedValueOnce(new TypeError("Network unavailable"))
+      .mockResolvedValueOnce(new Response(null, { status: 200 }))
+      .mockResolvedValueOnce(
+        new Response(JSON.stringify([]), {
+          status: 200,
+          headers: { "Content-Type": "application/json" },
+        }),
+      );
+    vi.stubGlobal("fetch", fetchMock);
+    const services = createHttpServices();
+
+    await expect(services.connectivity.checkBackend()).resolves.toBe(true);
+    await expect(services.media.getFormats("media-1")).resolves.toEqual([]);
+
+    expect(fetchMock.mock.calls.map(([url]) => url)).toEqual([
+      "/api/v1/health",
+      "https://astrid-downloader.ethiodeploy.xyz/api/v1/health",
+      "https://astrid-downloader.ethiodeploy.xyz/api/v1/media/media-1/formats",
+    ]);
+  });
+
+  it("keeps the previous production API as a fallback when the active API is down", async () => {
+    vi.stubEnv("DEV", false);
+    const fetchMock = vi
+      .fn()
+      .mockRejectedValueOnce(new TypeError("Network unavailable"))
+      .mockResolvedValueOnce(new Response(null, { status: 200 }))
+      .mockResolvedValueOnce(
+        new Response(JSON.stringify([]), {
+          status: 200,
+          headers: { "Content-Type": "application/json" },
+        }),
+      );
+    vi.stubGlobal("fetch", fetchMock);
+    const services = createHttpServices();
+
+    await expect(services.connectivity.checkBackend()).resolves.toBe(true);
+    await expect(services.media.getFormats("media-1")).resolves.toEqual([]);
+
+    expect(fetchMock.mock.calls.map(([url]) => url)).toEqual([
+      "https://astrid-downloader.ethiodeploy.xyz/api/v1/health",
+      "https://astrid-downloader.ethiodeploy.app/api/v1/health",
+      "https://astrid-downloader.ethiodeploy.app/api/v1/media/media-1/formats",
+    ]);
+  });
+
+  it("retries a read-only request after a gateway failure", async () => {
+    vi.stubEnv("DEV", false);
+    const fetchMock = vi
+      .fn()
+      .mockResolvedValueOnce(new Response(null, { status: 503 }))
+      .mockResolvedValueOnce(new Response(null, { status: 200 }))
+      .mockResolvedValueOnce(
+        new Response(JSON.stringify([]), {
+          status: 200,
+          headers: { "Content-Type": "application/json" },
+        }),
+      );
+    vi.stubGlobal("fetch", fetchMock);
+
+    await expect(
+      createHttpServices().media.getFormats("media-1"),
+    ).resolves.toEqual([]);
+
+    expect(fetchMock.mock.calls.map(([url]) => url)).toEqual([
+      "https://astrid-downloader.ethiodeploy.xyz/api/v1/media/media-1/formats",
+      "https://astrid-downloader.ethiodeploy.app/api/v1/health",
+      "https://astrid-downloader.ethiodeploy.app/api/v1/media/media-1/formats",
+    ]);
+  });
+
+  it("does not replay a failed request that could create a duplicate job", async () => {
+    vi.stubEnv("DEV", false);
+    const fetchMock = vi
+      .fn()
+      .mockRejectedValueOnce(new TypeError("Network unavailable"))
+      .mockResolvedValueOnce(new Response(null, { status: 200 }))
+      .mockResolvedValueOnce(
+        new Response(JSON.stringify([]), {
+          status: 200,
+          headers: { "Content-Type": "application/json" },
+        }),
+      );
+    vi.stubGlobal("fetch", fetchMock);
+    const services = createHttpServices();
+
+    await expect(
+      services.media.analyze("https://example.com/media"),
+    ).rejects.toMatchObject({ code: "NETWORK" });
+    await expect(services.media.getFormats("media-1")).resolves.toEqual([]);
+
+    expect(fetchMock.mock.calls.map(([url]) => url)).toEqual([
+      "https://astrid-downloader.ethiodeploy.xyz/api/v1/media/analyze",
+      "https://astrid-downloader.ethiodeploy.app/api/v1/health",
+      "https://astrid-downloader.ethiodeploy.app/api/v1/media/media-1/formats",
+    ]);
   });
 
   it("treats a rate-limited health check as a reachable backend", async () => {

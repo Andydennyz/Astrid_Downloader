@@ -187,16 +187,25 @@ already been sent, avoiding duplicate job submissions. Large API uploads are
 accepted up to 5 GiB and may be buffered on the proxy host, so provide enough
 temporary disk space.
 
-The production Android app continues to call
-`https://astrid-downloader.ethiodeploy.app/api/v1`; this configuration does not
-change that URL or `.ethiodeploy/project.json`. To use this proxy for production,
+The browser and Android clients prefer
+`https://astrid-downloader.ethiodeploy.xyz/api/v1` and retain
+`https://astrid-downloader.ethiodeploy.app/api/v1` as a health-checked fallback.
+Builds configured with a relative API path try that same-origin proxy first.
+The host selection is performed by the client; it does not configure EthioDeploy
+or change `.ethiodeploy/project.json`. To use this Nginx proxy for production,
 the existing EthioDeploy hostname must route to the Nginx edge, and
 `BACKEND_UPSTREAMS` must point to the existing backend's **origin/private
 address** plus the standby. Do not use the public EthioDeploy API hostname as
 an upstream once that hostname routes to this proxy, or it will proxy back to
 itself. The origin address and the EthioDeploy routing change must be configured
 in the hosting environment; this repository cannot change those external
-settings.
+settings. When the `.app` service is restored and should become preferred again,
+swap the two production API entries in `src/services/http.ts`.
+Both API deployments must allow the deployed app's origin in their CORS
+configuration. On a network or gateway failure, read-only requests can be
+retried on the healthy host; state-changing requests are not replayed to avoid
+duplicate jobs, but subsequent requests use the host selected by the health
+check.
 
 Both backend nodes need compatible API versions and access to the same
 database and persistent media storage. This proxy provides HTTP request
@@ -208,10 +217,11 @@ on the standby without additional worker coordination.
 
 From the repository root, configure the public frontend values
 `VITE_SUPABASE_URL` and `VITE_SUPABASE_PUBLISHABLE_KEY` (or
-`VITE_SUPABASE_ANON_KEY`). Production Android builds default to
-`https://astrid-downloader.ethiodeploy.app/api/v1`; set `VITE_API_BASE_URL` to
-an absolute URL before building if using another backend. The backend CORS
-allowlist must include `https://localhost`, the Android WebView origin.
+`VITE_SUPABASE_ANON_KEY`). Production Android builds prefer
+`https://astrid-downloader.ethiodeploy.xyz/api/v1` and use the `.app` API as a
+health-checked fallback. Set `VITE_API_BASE_URL` to an absolute URL before
+building if using another backend. The backend CORS allowlist must include
+`https://localhost`, the Android WebView origin.
 
 For Android OAuth sign-in, add this exact URL to **Supabase Dashboard →
 Authentication → URL Configuration → Redirect URLs**:

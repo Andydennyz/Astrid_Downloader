@@ -62,7 +62,11 @@ import type {
 } from "./types.ts";
 
 const DEFAULT_API_BASE = "/api/v1";
-const PRODUCTION_API_BASE = "https://astrid-downloader.ethiodeploy.app/api/v1";
+const PRODUCTION_API_BASES = [
+  "https://astrid-downloader.ethiodeploy.xyz/api/v1",
+  "https://astrid-downloader.ethiodeploy.app/api/v1",
+] as const;
+let selectedProductionApiBase: string | undefined;
 const PLATFORM_HOSTS: ReadonlyArray<{
   platform: Platform;
   hosts: readonly string[];
@@ -88,7 +92,7 @@ function detectPlatform(host: string): Platform {
   return match?.platform ?? "other";
 }
 
-function toApiBaseUrl() {
+function apiBaseCandidates() {
   const value =
     import.meta.env.VITE_API_BASE_URL ?? import.meta.env.VITE_BACKEND_URL;
   const normalized = typeof value === "string" ? value.trim() : "";
@@ -96,15 +100,33 @@ function toApiBaseUrl() {
     import.meta.env.DEV &&
     /^https?:\/\/(?:localhost|127\.0\.0\.1):8000(?:\/|$)/i.test(normalized)
   ) {
-    return DEFAULT_API_BASE;
+    return [DEFAULT_API_BASE];
   }
+  const productionBase = normalized.replace(/\/+$/, "");
+  if (
+    productionBase &&
+    PRODUCTION_API_BASES.some((apiBase) => apiBase === productionBase)
+  ) {
+    return [...PRODUCTION_API_BASES];
+  }
+  if (productionBase && !productionBase.startsWith("/")) {
+    return [productionBase];
+  }
+  if (import.meta.env.DEV) return [productionBase || DEFAULT_API_BASE];
+  return [...(productionBase ? [productionBase] : []), ...PRODUCTION_API_BASES];
+}
+
+function toApiBaseUrl() {
+  const candidates = apiBaseCandidates();
   return (
-    normalized || (import.meta.env.DEV ? DEFAULT_API_BASE : PRODUCTION_API_BASE)
+    candidates.find((apiBase) => apiBase === selectedProductionApiBase) ??
+    candidates[0] ??
+    DEFAULT_API_BASE
   );
 }
 
-function urlFor(path: string) {
-  const base = toApiBaseUrl().replace(/\/+$/, "");
+function urlFor(path: string, apiBase = toApiBaseUrl()) {
+  const base = apiBase.replace(/\/+$/, "");
   const clean = path.replace(/^\/+/, "");
   return `${base}/${clean}`;
 }
@@ -112,6 +134,13 @@ function urlFor(path: string) {
 function withQueryParams(path: string, params: Record<string, string>) {
   const query = new URLSearchParams(params).toString();
   return query ? `${path}?${query}` : path;
+}
+
+function unavailableNetworkError() {
+  return new ServiceError(
+    "NETWORK",
+    "The online service is unavailable. Your saved media and history remain available.",
+  );
 }
 
 async function authHeaders(): Promise<Record<string, string>> {
@@ -130,24 +159,64 @@ async function request<T>(path: string, init: RequestInit = {}): Promise<T> {
       "Connect to the internet to use this online feature.",
     );
   }
+  const apiBase = toApiBaseUrl();
+  const method = (init.method ?? "GET").toUpperCase();
   const headers = {
     ...(await authHeaders()),
     ...(init.headers ?? {}),
   };
+  const requestOptions = {
+    ...init,
+    headers,
+  };
   let response: Response;
   try {
-    response = await fetch(urlFor(path), {
-      ...init,
-      headers,
-    });
+    response = await fetch(urlFor(path, apiBase), requestOptions);
   } catch (error) {
     if (error instanceof TypeError) {
-      throw new ServiceError(
-        "NETWORK",
-        "The online service is unavailable. Your saved media and history remain available.",
-      );
+      if (typeof window !== "undefined") {
+        const reachable = await probeBackend(apiBase);
+        const fallbackBase = toApiBaseUrl();
+        if (
+          reachable &&
+          fallbackBase !== apiBase &&
+          (method === "GET" || method === "HEAD")
+        ) {
+          try {
+            response = await fetch(urlFor(path, fallbackBase), requestOptions);
+          } catch (retryError) {
+            if (!(retryError instanceof TypeError)) throw retryError;
+            throw unavailableNetworkError();
+          }
+        } else {
+          throw unavailableNetworkError();
+        }
+      } else {
+        throw unavailableNetworkError();
+      }
+    } else {
+      throw error;
     }
-    throw error;
+  }
+
+  if (
+    [502, 503, 504].includes(response.status) &&
+    typeof window !== "undefined"
+  ) {
+    const reachable = await probeBackend(apiBase);
+    const fallbackBase = toApiBaseUrl();
+    if (
+      reachable &&
+      fallbackBase !== apiBase &&
+      (method === "GET" || method === "HEAD")
+    ) {
+      try {
+        response = await fetch(urlFor(path, fallbackBase), requestOptions);
+      } catch (retryError) {
+        if (!(retryError instanceof TypeError)) throw retryError;
+        throw unavailableNetworkError();
+      }
+    }
   }
 
   if (!response.ok) {
@@ -224,29 +293,45 @@ function responseServiceError(status: number, path: string, detail: unknown) {
   return new ServiceError(code, message);
 }
 
+async function probeBackend(failedApiBase?: string) {
+  if (
+    typeof window === "undefined" ||
+    (typeof navigator !== "undefined" && !navigator.onLine)
+  ) {
+    return false;
+  }
+  const candidates = apiBaseCandidates();
+  const probeOrder = failedApiBase
+    ? [
+        ...candidates.filter((apiBase) => apiBase !== failedApiBase),
+        failedApiBase,
+      ]
+    : candidates;
+  for (const apiBase of probeOrder) {
+    const controller = new AbortController();
+    const timeout = window.setTimeout(() => controller.abort(), 5000);
+    try {
+      const response = await fetch(urlFor("health", apiBase), {
+        cache: "no-store",
+        signal: controller.signal,
+      });
+      if (response.ok || response.status === 429) {
+        selectedProductionApiBase = apiBase;
+        return true;
+      }
+    } catch {
+      // Try the next configured backend when this host is unreachable.
+    } finally {
+      window.clearTimeout(timeout);
+    }
+  }
+  selectedProductionApiBase = candidates[0];
+  return false;
+}
+
 function createHttpConnectivityService(): ConnectivityService {
   return {
-    async checkBackend() {
-      if (
-        typeof window === "undefined" ||
-        (typeof navigator !== "undefined" && !navigator.onLine)
-      ) {
-        return false;
-      }
-      const controller = new AbortController();
-      const timeout = window.setTimeout(() => controller.abort(), 5000);
-      try {
-        const response = await fetch(urlFor("health"), {
-          cache: "no-store",
-          signal: controller.signal,
-        });
-        return response.ok || response.status === 429;
-      } catch {
-        return false;
-      } finally {
-        window.clearTimeout(timeout);
-      }
-    },
+    checkBackend: () => probeBackend(),
   };
 }
 
