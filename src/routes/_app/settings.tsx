@@ -3,6 +3,7 @@ import { Capacitor } from "@capacitor/core";
 import { createFileRoute } from "@tanstack/react-router";
 import { useQueryClient } from "@tanstack/react-query";
 import { PageContainer, Panel } from "@/components/layout.tsx";
+import { AppUpdateCard } from "@/components/app-update-card.tsx";
 import DataLoadError from "@/components/data-load-error.tsx";
 import { Button } from "@/components/ui/button.tsx";
 import { Switch } from "@/components/ui/switch.tsx";
@@ -118,6 +119,8 @@ function Page() {
           Reset defaults
         </Button>
       </div>
+
+      <AppUpdateCard />
 
       <div className="grid gap-5 xl:grid-cols-2">
         <Panel className="p-5">

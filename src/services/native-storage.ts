@@ -67,6 +67,9 @@ type MediaDockStoragePlugin = {
     relativeDirectory: string;
   }): Promise<{ path: string }>;
   getDownloadUri(options: { relativePath: string }): Promise<{ uri: string }>;
+  installDownloadedApk(options: {
+    relativePath: string;
+  }): Promise<{ started: boolean }>;
   deleteFromDownloads(options: {
     relativePath: string;
   }): Promise<{ deleted: boolean }>;
@@ -149,6 +152,12 @@ export function getDownloadUri(
   options: Parameters<MediaDockStoragePlugin["getDownloadUri"]>[0],
 ) {
   return MediaDockStorage.getDownloadUri(options);
+}
+
+export function installDownloadedApk(
+  options: Parameters<MediaDockStoragePlugin["installDownloadedApk"]>[0],
+) {
+  return MediaDockStorage.installDownloadedApk(options);
 }
 
 export function deleteFromDownloads(

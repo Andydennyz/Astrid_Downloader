@@ -25,6 +25,7 @@ import android.os.Build;
 import android.os.Bundle;
 import android.os.Environment;
 import android.provider.MediaStore;
+import android.provider.Settings;
 import android.util.Base64;
 import android.util.Log;
 import android.util.Size;
@@ -34,6 +35,7 @@ import androidx.activity.result.ActivityResult;
 import androidx.activity.result.ActivityResultLauncher;
 import androidx.activity.result.IntentSenderRequest;
 import androidx.activity.result.contract.ActivityResultContracts;
+import androidx.core.content.FileProvider;
 
 import com.getcapacitor.JSArray;
 import com.getcapacitor.JSObject;
@@ -1259,6 +1261,73 @@ public class MediaDockStoragePlugin extends Plugin {
         });
     }
 
+    @PluginMethod
+    public void installDownloadedApk(PluginCall call) {
+        String relativePath = call.getString("relativePath");
+        try {
+            validateRelativePath(relativePath);
+            if (relativePath == null || !relativePath.toLowerCase().endsWith(".apk")) {
+                throw new IllegalArgumentException("The update file must be an APK.");
+            }
+        } catch (IllegalArgumentException error) {
+            call.reject(error.getMessage());
+            return;
+        }
+
+        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O
+            && !getContext().getPackageManager().canRequestPackageInstalls()) {
+            try {
+                Intent settingsIntent = new Intent(
+                    Settings.ACTION_MANAGE_UNKNOWN_APP_SOURCES,
+                    Uri.parse("package:" + getContext().getPackageName())
+                );
+                settingsIntent.addFlags(Intent.FLAG_ACTIVITY_NEW_TASK);
+                getContext().startActivity(settingsIntent);
+                JSObject result = new JSObject();
+                result.put("started", false);
+                call.resolve(result);
+            } catch (Exception error) {
+                call.reject("Could not open Android install permission settings.", error);
+            }
+            return;
+        }
+
+        ioExecutor.execute(() -> {
+            try {
+                Uri apkUri = findDownloadUri(relativePath);
+                if (Build.VERSION.SDK_INT < Build.VERSION_CODES.Q) {
+                    apkUri = FileProvider.getUriForFile(
+                        getContext(),
+                        getContext().getPackageName() + ".fileprovider",
+                        new File(apkUri.getPath())
+                    );
+                }
+
+                Intent installIntent = new Intent(Intent.ACTION_VIEW);
+                installIntent.setDataAndType(
+                    apkUri,
+                    "application/vnd.android.package-archive"
+                );
+                installIntent.addFlags(
+                    Intent.FLAG_ACTIVITY_NEW_TASK
+                        | Intent.FLAG_GRANT_READ_URI_PERMISSION
+                );
+                getActivity().runOnUiThread(() -> {
+                    try {
+                        getActivity().startActivity(installIntent);
+                        JSObject result = new JSObject();
+                        result.put("started", true);
+                        call.resolve(result);
+                    } catch (Exception error) {
+                        call.reject("Could not start the Android package installer.", error);
+                    }
+                });
+            } catch (Exception error) {
+                call.reject("Could not open the downloaded app update.", error);
+            }
+        });
+    }
+
     @PermissionCallback
     private void deletePermissionResult(PluginCall call) {
         if (getPermissionState("legacyStorage") != PermissionState.GRANTED) {
@@ -1655,7 +1724,7 @@ public class MediaDockStoragePlugin extends Plugin {
         String category = segments[0];
         if (!category.equals("videos") && !category.equals("audios")
             && !category.equals("images") && !category.equals("documents")
-            && !category.equals("files")) {
+            && !category.equals("files") && !category.equals("Updates")) {
             throw new IllegalArgumentException("The MediaDock media folder is not valid.");
         }
     }

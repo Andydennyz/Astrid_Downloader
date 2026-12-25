@@ -304,6 +304,28 @@ Gradle produces an unsigned APK that cannot be installed as a normal release
 update. The APK is written under
 `android\app\build\outputs\apk\release\`.
 
+### Android app updates
+
+The Android Settings page can check a hosted update manifest and offer to
+download and install a newer APK. Set
+`VITE_ANDROID_UPDATE_MANIFEST_URL` to the HTTPS URL of a JSON file before
+building the app. The manifest must include `versionCode`, `versionName`, and
+`downloadUrl`; `releaseNotes` is optional:
+
+```json
+{
+  "versionCode": 12,
+  "versionName": "1.0.11",
+  "downloadUrl": "https://downloads.example.com/MediaDock.apk",
+  "releaseNotes": "Improvements and fixes"
+}
+```
+
+Increase `versionCode` for every Android release. The APK must be signed with
+the same release key as the installed app. Android may ask the user to allow
+MediaDock to install apps from this source, and the user must confirm the
+installation.
+
 ## MediaDock Transfer
 
 MediaDock Transfer is currently available in the Android app and sends files
