@@ -39,6 +39,9 @@ tsconfig.tsbuildinfo
 /backend/docker.env
 /data/
 
+# Local-only development documentation
+/MYREADME.md
+
 # Cloudflare
 .wrangler
 .copilot-azure/
