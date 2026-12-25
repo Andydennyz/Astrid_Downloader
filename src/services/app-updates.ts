@@ -169,43 +169,55 @@ export async function checkForAppUpdate(installedVersionCode: number) {
   const updateManifestUrl = (
     import.meta.env.VITE_ANDROID_UPDATE_MANIFEST_URL as string | undefined
   )?.trim();
-  let websiteError: unknown;
-  let manifest: AppUpdateManifest;
-
-  if (updateManifestUrl) {
-    try {
-      manifest = await fetchWebsiteManifest(updateManifestUrl);
-      return {
-        manifest,
-        hasUpdate: manifest.versionCode > installedVersionCode,
-      };
-    } catch (error) {
-      websiteError = error;
-    }
-  }
+  let githubManifest: AppUpdateManifest | undefined;
+  let githubError: unknown;
 
   try {
-    manifest = await fetchGitHubRelease();
-  } catch (githubError) {
-    if (websiteError) {
-      const websiteMessage =
-        websiteError instanceof Error
-          ? websiteError.message
-          : String(websiteError);
-      const githubMessage =
-        githubError instanceof Error
-          ? githubError.message
-          : String(githubError);
-      throw new Error(
-        `Website update check failed: ${websiteMessage} GitHub fallback failed: ${githubMessage}`,
-        { cause: githubError },
-      );
+    githubManifest = await fetchGitHubRelease();
+  } catch (error) {
+    githubError = error;
+  }
+
+  if (githubManifest && githubManifest.versionCode > installedVersionCode) {
+    return { manifest: githubManifest, hasUpdate: true };
+  }
+
+  if (!updateManifestUrl) {
+    if (githubManifest) {
+      return { manifest: githubManifest, hasUpdate: false };
     }
     throw githubError;
   }
 
-  return {
-    manifest,
-    hasUpdate: manifest.versionCode > installedVersionCode,
-  };
+  let websiteManifest: AppUpdateManifest | undefined;
+  try {
+    websiteManifest = await fetchWebsiteManifest(updateManifestUrl);
+    if (websiteManifest.versionCode > installedVersionCode) {
+      return { manifest: websiteManifest, hasUpdate: true };
+    }
+  } catch (websiteError) {
+    if (!githubManifest) {
+      const githubMessage =
+        githubError instanceof Error
+          ? githubError.message
+          : String(githubError);
+      const websiteMessage =
+        websiteError instanceof Error
+          ? websiteError.message
+          : String(websiteError);
+      throw new Error(
+        `GitHub update check failed: ${githubMessage} Website fallback failed: ${websiteMessage}`,
+        { cause: websiteError },
+      );
+    }
+  }
+
+  if (githubManifest) {
+    return { manifest: githubManifest, hasUpdate: false };
+  }
+  if (websiteManifest) {
+    return { manifest: websiteManifest, hasUpdate: false };
+  }
+
+  throw new Error("No update source returned a valid release.");
 }

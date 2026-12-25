@@ -126,13 +126,17 @@ export function AppUpdateCard() {
       <div className="flex flex-wrap items-start justify-between gap-4">
         <div className="min-w-0 flex-1">
           <h3 className="text-lg font-semibold">App updates</h3>
-          <p className="mt-1 text-sm text-muted-foreground">
+          <p
+            role="status"
+            aria-live="polite"
+            className="mt-1 text-sm text-muted-foreground"
+          >
             {state.kind === "checking"
               ? "Checking for the latest MediaDock version…"
               : state.kind === "current"
-                ? `MediaDock ${state.version} is up to date${state.source === "github" ? " (checked via GitHub Releases fallback)" : ""}.`
+                ? `MediaDock ${state.version} is up to date (checked via ${state.source === "github" ? "GitHub Releases" : "the website"}).`
                 : state.kind === "available"
-                  ? `MediaDock ${state.manifest.versionName} is available (installed: ${state.version})${state.manifest.source === "github" ? " — found via GitHub Releases fallback" : ""}.`
+                  ? `MediaDock ${state.manifest.versionName} is available (installed: ${state.version}) — found via ${state.manifest.source === "github" ? "GitHub Releases" : "the website"}.`
                   : state.message}
           </p>
           {state.kind === "available" && state.manifest.releaseNotes && (
@@ -166,17 +170,17 @@ export function AppUpdateCard() {
                   : "Download update"}
             </Button>
           )}
-          {state.kind !== "checking" && (
-            <Button
-              type="button"
-              variant="outline"
-              disabled={busy}
-              aria-label="Check for app updates"
-              onClick={() => void checkForUpdates()}
-            >
-              <RefreshCw className="size-4" />
-            </Button>
-          )}
+          <Button
+            type="button"
+            variant="outline"
+            disabled={busy || state.kind === "checking"}
+            onClick={() => void checkForUpdates()}
+          >
+            <RefreshCw
+              className={`mr-2 size-4 ${state.kind === "checking" ? "animate-spin" : ""}`}
+            />
+            {state.kind === "checking" ? "Checking…" : "Check for updates"}
+          </Button>
         </div>
       </div>
     </Panel>

@@ -5,6 +5,21 @@ import {
   parseGitHubRelease,
 } from "./app-updates.ts";
 
+function githubRelease(versionCode: number, versionName: string) {
+  return {
+    tag_name: `v${versionName}`,
+    body: `Android release ${versionName} (version code ${versionCode}).`,
+    draft: false,
+    prerelease: false,
+    assets: [
+      {
+        name: "Media-dock.apk",
+        browser_download_url: `https://github.com/Andydennyz/Astrid_Downloader/releases/download/v${versionName}/Media-dock.apk`,
+      },
+    ],
+  };
+}
+
 describe("parseAppUpdateManifest", () => {
   it("accepts a valid HTTPS APK manifest", () => {
     expect(
@@ -89,22 +104,9 @@ describe("checkForAppUpdate", () => {
     vi.stubGlobal(
       "fetch",
       vi.fn().mockResolvedValue(
-        new Response(
-          JSON.stringify({
-            tag_name: "v1.0.11",
-            body: "Android release 1.0.11 (version code 12).",
-            draft: false,
-            prerelease: false,
-            assets: [
-              {
-                name: "Media-dock.apk",
-                browser_download_url:
-                  "https://github.com/Andydennyz/Astrid_Downloader/releases/download/v1.0.11/Media-dock.apk",
-              },
-            ],
-          }),
-          { status: 200 },
-        ),
+        new Response(JSON.stringify(githubRelease(12, "1.0.11")), {
+          status: 200,
+        }),
       ),
     );
 
@@ -114,32 +116,58 @@ describe("checkForAppUpdate", () => {
     });
   });
 
-  it("reports when the hosted version is newer than the installed build", async () => {
+  it("prefers a newer GitHub release over the website manifest", async () => {
+    vi.stubEnv(
+      "VITE_ANDROID_UPDATE_MANIFEST_URL",
+      "https://downloads.example.com/mediadock/latest.json",
+    );
+    const fetchMock = vi.fn().mockResolvedValue(
+      new Response(JSON.stringify(githubRelease(13, "1.0.12")), {
+        status: 200,
+      }),
+    );
+    vi.stubGlobal("fetch", fetchMock);
+
+    await expect(checkForAppUpdate(11)).resolves.toMatchObject({
+      hasUpdate: true,
+      manifest: { source: "github", versionCode: 13 },
+    });
+    expect(fetchMock).toHaveBeenCalledTimes(1);
+  });
+
+  it("uses the website when GitHub has no newer version", async () => {
     vi.stubEnv(
       "VITE_ANDROID_UPDATE_MANIFEST_URL",
       "https://downloads.example.com/mediadock/latest.json",
     );
     vi.stubGlobal(
       "fetch",
-      vi.fn().mockResolvedValue(
-        new Response(
-          JSON.stringify({
-            versionCode: 12,
-            versionName: "1.0.11",
-            downloadUrl: "https://downloads.example.com/MediaDock.apk",
+      vi
+        .fn()
+        .mockResolvedValueOnce(
+          new Response(JSON.stringify(githubRelease(12, "1.0.11")), {
+            status: 200,
           }),
-          { status: 200 },
+        )
+        .mockResolvedValueOnce(
+          new Response(
+            JSON.stringify({
+              versionCode: 13,
+              versionName: "1.0.12",
+              downloadUrl: "https://downloads.example.com/MediaDock.apk",
+            }),
+            { status: 200 },
+          ),
         ),
-      ),
     );
 
-    await expect(checkForAppUpdate(11)).resolves.toMatchObject({
+    await expect(checkForAppUpdate(12)).resolves.toMatchObject({
       hasUpdate: true,
-      manifest: { source: "website", versionCode: 12 },
+      manifest: { source: "website", versionCode: 13 },
     });
   });
 
-  it("falls back to GitHub Releases when the website check fails", async () => {
+  it("uses the website when the GitHub request fails", async () => {
     vi.stubEnv(
       "VITE_ANDROID_UPDATE_MANIFEST_URL",
       "https://downloads.example.com/mediadock/latest.json",
@@ -152,17 +180,9 @@ describe("checkForAppUpdate", () => {
         .mockResolvedValueOnce(
           new Response(
             JSON.stringify({
-              tag_name: "v1.0.11",
-              body: "Android release 1.0.11 (version code 12).",
-              draft: false,
-              prerelease: false,
-              assets: [
-                {
-                  name: "Media-dock.apk",
-                  browser_download_url:
-                    "https://github.com/Andydennyz/Astrid_Downloader/releases/download/v1.0.11/Media-dock.apk",
-                },
-              ],
+              versionCode: 13,
+              versionName: "1.0.12",
+              downloadUrl: "https://downloads.example.com/MediaDock.apk",
             }),
             { status: 200 },
           ),
@@ -171,32 +191,30 @@ describe("checkForAppUpdate", () => {
 
     await expect(checkForAppUpdate(11)).resolves.toMatchObject({
       hasUpdate: true,
-      manifest: { source: "github", versionCode: 12 },
+      manifest: { source: "website", versionCode: 13 },
     });
   });
 
-  it("does not offer an update when the hosted build is not newer", async () => {
+  it("keeps the successful GitHub result when the website check fails", async () => {
     vi.stubEnv(
       "VITE_ANDROID_UPDATE_MANIFEST_URL",
       "https://downloads.example.com/mediadock/latest.json",
     );
     vi.stubGlobal(
       "fetch",
-      vi.fn().mockResolvedValue(
-        new Response(
-          JSON.stringify({
-            versionCode: 11,
-            versionName: "1.0.10",
-            downloadUrl: "https://downloads.example.com/MediaDock.apk",
+      vi
+        .fn()
+        .mockResolvedValueOnce(
+          new Response(JSON.stringify(githubRelease(12, "1.0.11")), {
+            status: 200,
           }),
-          { status: 200 },
-        ),
-      ),
+        )
+        .mockResolvedValueOnce(new Response("Unavailable", { status: 503 })),
     );
 
-    await expect(checkForAppUpdate(11)).resolves.toMatchObject({
+    await expect(checkForAppUpdate(12)).resolves.toMatchObject({
       hasUpdate: false,
-      manifest: { source: "website" },
+      manifest: { source: "github", versionCode: 12 },
     });
   });
 });
