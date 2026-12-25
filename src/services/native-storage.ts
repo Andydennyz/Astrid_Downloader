@@ -25,7 +25,8 @@ type MediaDockStoragePlugin = {
     kind: "all" | "audio" | "video";
     offset: number;
     limit: number;
-    sort?: "newest" | "oldest" | "largest" | "smallest" | "name-asc" | "name-desc";
+    sort?:
+      "newest" | "oldest" | "largest" | "smallest" | "name-asc" | "name-desc";
   }): Promise<{
     items: Array<{
       id: string;
@@ -65,6 +66,7 @@ type MediaDockStoragePlugin = {
     url: string;
     filename: string;
     relativeDirectory: string;
+    appUpdate?: boolean;
   }): Promise<{ path: string }>;
   getDownloadUri(options: { relativePath: string }): Promise<{ uri: string }>;
   installDownloadedApk(options: {

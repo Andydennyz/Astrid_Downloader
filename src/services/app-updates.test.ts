@@ -116,6 +116,38 @@ describe("checkForAppUpdate", () => {
     });
   });
 
+  it("uses the public GitHub version metadata when the release API is rate-limited", async () => {
+    vi.stubEnv("VITE_ANDROID_UPDATE_MANIFEST_URL", "");
+    const fetchMock = vi
+      .fn()
+      .mockResolvedValueOnce(
+        new Response('{"message":"API rate limit exceeded"}', { status: 403 }),
+      )
+      .mockResolvedValueOnce(
+        new Response("VERSION_CODE=13\nVERSION_NAME=1.0.12\n", {
+          status: 200,
+        }),
+      );
+    vi.stubGlobal("fetch", fetchMock);
+
+    await expect(checkForAppUpdate(12)).resolves.toMatchObject({
+      hasUpdate: true,
+      manifest: {
+        source: "github",
+        versionCode: 13,
+        versionName: "1.0.12",
+        downloadUrl:
+          "https://github.com/Andydennyz/Astrid_Downloader/releases/download/v1.0.12/Media-dock.apk",
+      },
+    });
+    expect(fetchMock).toHaveBeenCalledTimes(2);
+    expect(fetchMock).toHaveBeenNthCalledWith(
+      2,
+      "https://raw.githubusercontent.com/Andydennyz/Astrid_Downloader/version/android-apk-supabase/android/version.properties",
+      { cache: "no-store" },
+    );
+  });
+
   it("prefers a newer GitHub release over the website manifest", async () => {
     vi.stubEnv(
       "VITE_ANDROID_UPDATE_MANIFEST_URL",
@@ -177,6 +209,7 @@ describe("checkForAppUpdate", () => {
       vi
         .fn()
         .mockResolvedValueOnce(new Response("Unavailable", { status: 503 }))
+        .mockResolvedValueOnce(new Response("Not found", { status: 404 }))
         .mockResolvedValueOnce(
           new Response(
             JSON.stringify({

@@ -59,6 +59,7 @@ import java.util.ArrayList;
 import java.util.Collections;
 import java.util.Comparator;
 import java.util.List;
+import java.util.function.LongConsumer;
 import java.util.regex.Pattern;
 import java.util.concurrent.ExecutorService;
 import java.util.concurrent.Executors;
@@ -94,6 +95,8 @@ import java.util.concurrent.Executors;
 )
 public class MediaDockStoragePlugin extends Plugin {
     private static final String TAG = "MediaDockStorage";
+    private static final String UPDATE_DOWNLOAD_CHANNEL_ID = "app_update_downloads";
+    private static final int UPDATE_DOWNLOAD_NOTIFICATION_ID = 0x4D44001;
     private static final Pattern MEDIA_ID_PATTERN = Pattern.compile("^(audio|video):(\\d+)$");
     private final ExecutorService ioExecutor = Executors.newSingleThreadExecutor();
     private boolean initialSharedTextConsumed;
@@ -236,12 +239,16 @@ public class MediaDockStoragePlugin extends Plugin {
     }
 
     private void resolveNotificationPermission(PluginCall call) {
-        JSObject result = new JSObject();
-        result.put(
-            "granted",
-            Build.VERSION.SDK_INT < Build.VERSION_CODES.TIRAMISU
-                || getPermissionState("postNotifications") == PermissionState.GRANTED
+        boolean granted = Build.VERSION.SDK_INT < Build.VERSION_CODES.TIRAMISU
+            || getPermissionState("postNotifications") == PermissionState.GRANTED;
+        NotificationManager manager = (NotificationManager) getContext().getSystemService(
+            Context.NOTIFICATION_SERVICE
         );
+        if (manager != null && !manager.areNotificationsEnabled()) {
+            granted = false;
+        }
+        JSObject result = new JSObject();
+        result.put("granted", granted);
         call.resolve(result);
     }
 
@@ -1176,7 +1183,8 @@ public class MediaDockStoragePlugin extends Plugin {
             call,
             call.getString("url"),
             call.getString("filename"),
-            call.getString("relativeDirectory")
+            call.getString("relativeDirectory"),
+            Boolean.TRUE.equals(call.getBoolean("appUpdate"))
         );
     }
 
@@ -1185,6 +1193,7 @@ public class MediaDockStoragePlugin extends Plugin {
         String url = call.getString("url");
         String filename = call.getString("filename");
         String relativeDirectory = call.getString("relativeDirectory");
+        boolean appUpdate = Boolean.TRUE.equals(call.getBoolean("appUpdate"));
         try {
             validateUrl(url);
             validateFilename(filename);
@@ -1199,7 +1208,7 @@ public class MediaDockStoragePlugin extends Plugin {
             requestPermissionForAlias("legacyStorage", call, "downloadPermissionResult");
             return;
         }
-        download(call, url, filename, relativeDirectory);
+        download(call, url, filename, relativeDirectory, appUpdate);
     }
 
     @PermissionCallback
@@ -1212,7 +1221,8 @@ public class MediaDockStoragePlugin extends Plugin {
             call,
             call.getString("url"),
             call.getString("filename"),
-            call.getString("relativeDirectory")
+            call.getString("relativeDirectory"),
+            Boolean.TRUE.equals(call.getBoolean("appUpdate"))
         );
     }
 
@@ -1347,27 +1357,43 @@ public class MediaDockStoragePlugin extends Plugin {
         PluginCall call,
         String url,
         String filename,
-        String relativeDirectory
+        String relativeDirectory,
+        boolean appUpdate
     ) {
+        if (appUpdate) {
+            postUpdateDownloadNotification(filename, 0, -1, false, false);
+        }
         ioExecutor.execute(() -> {
             try {
-                String path = downloadFile(url, filename, relativeDirectory);
+                String path = downloadFile(url, filename, relativeDirectory, appUpdate);
+                if (appUpdate) {
+                    postUpdateDownloadNotification(filename, 0, 0, true, false);
+                } else {
+                    try {
+                        showSavedNotification(filename, relativeDirectory);
+                    } catch (RuntimeException error) {
+                        Log.w(TAG, "Media saved, but its notification could not be displayed.", error);
+                    }
+                }
                 JSObject result = new JSObject();
                 result.put("path", path);
                 call.resolve(result);
-                try {
-                    showSavedNotification(filename, relativeDirectory);
-                } catch (RuntimeException error) {
-                    Log.w(TAG, "Media saved, but its notification could not be displayed.", error);
-                }
             } catch (Exception error) {
+                if (appUpdate) {
+                    postUpdateDownloadNotification(filename, 0, 0, false, true);
+                }
                 String message = error.getMessage();
                 call.reject(message == null ? "Could not download the file to Downloads/MediaDock." : message);
             }
         });
     }
 
-    private String downloadFile(String downloadUrl, String filename, String relativeDirectory)
+    private String downloadFile(
+        String downloadUrl,
+        String filename,
+        String relativeDirectory,
+        boolean appUpdate
+    )
         throws Exception {
         if (Build.VERSION.SDK_INT < Build.VERSION_CODES.Q) {
             File downloads = Environment.getExternalStoragePublicDirectory(
@@ -1381,9 +1407,19 @@ public class MediaDockStoragePlugin extends Plugin {
             File temporary = new File(directory, "." + filename + ".part");
             try {
                 HttpURLConnection connection = openConnection(downloadUrl);
+                long contentLength = connection.getContentLengthLong();
                 try (InputStream input = connection.getInputStream();
                      OutputStream output = new FileOutputStream(temporary)) {
-                    if (copy(input, output) <= 0) {
+                    LongConsumer progressListener = appUpdate
+                        ? downloaded -> postUpdateDownloadNotification(
+                            filename,
+                            downloaded,
+                            contentLength,
+                            false,
+                            false
+                        )
+                        : null;
+                    if (copy(input, output, progressListener) <= 0) {
                         throw new IllegalStateException("The media server returned an empty download.");
                     }
                 } finally {
@@ -1425,12 +1461,22 @@ public class MediaDockStoragePlugin extends Plugin {
         HttpURLConnection connection = null;
         try {
             connection = openConnection(downloadUrl);
+            long contentLength = connection.getContentLengthLong();
             try (InputStream input = connection.getInputStream();
                  OutputStream output = resolver.openOutputStream(target, "w")) {
                 if (output == null) {
                     throw new IllegalStateException("Android could not open the MediaDock download file.");
                 }
-                if (copy(input, output) <= 0) {
+                LongConsumer progressListener = appUpdate
+                    ? downloaded -> postUpdateDownloadNotification(
+                        filename,
+                        downloaded,
+                        contentLength,
+                        false,
+                        false
+                    )
+                    : null;
+                if (copy(input, output, progressListener) <= 0) {
                     throw new IllegalStateException("The media server returned an empty download.");
                 }
             }
@@ -1593,6 +1639,108 @@ public class MediaDockStoragePlugin extends Plugin {
         getContext().getContentResolver().delete(collection, selection, selectionArgs);
     }
 
+    private void postUpdateDownloadNotification(
+        String filename,
+        long downloadedBytes,
+        long totalBytes,
+        boolean completed,
+        boolean failed
+    ) {
+        try {
+            showUpdateDownloadNotification(
+                filename,
+                downloadedBytes,
+                totalBytes,
+                completed,
+                failed
+            );
+        } catch (RuntimeException error) {
+            Log.w(TAG, "Update download notification could not be displayed.", error);
+        }
+    }
+
+    private void showUpdateDownloadNotification(
+        String filename,
+        long downloadedBytes,
+        long totalBytes,
+        boolean completed,
+        boolean failed
+    ) {
+        Context context = getContext();
+        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU
+            && context.checkSelfPermission(Manifest.permission.POST_NOTIFICATIONS)
+                != PackageManager.PERMISSION_GRANTED) {
+            return;
+        }
+        NotificationManager manager = (NotificationManager) context.getSystemService(
+            Context.NOTIFICATION_SERVICE
+        );
+        if (manager == null || !manager.areNotificationsEnabled()) return;
+
+        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O) {
+            manager.createNotificationChannel(
+                new NotificationChannel(
+                    UPDATE_DOWNLOAD_CHANNEL_ID,
+                    "App updates",
+                    NotificationManager.IMPORTANCE_LOW
+                )
+            );
+        }
+
+        Intent launchIntent = new Intent(context, MainActivity.class);
+        launchIntent.addFlags(Intent.FLAG_ACTIVITY_CLEAR_TOP | Intent.FLAG_ACTIVITY_SINGLE_TOP);
+        int pendingIntentFlags = PendingIntent.FLAG_UPDATE_CURRENT;
+        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.M) {
+            pendingIntentFlags |= PendingIntent.FLAG_IMMUTABLE;
+        }
+        PendingIntent contentIntent = PendingIntent.getActivity(
+            context,
+            UPDATE_DOWNLOAD_NOTIFICATION_ID,
+            launchIntent,
+            pendingIntentFlags
+        );
+        int progress = totalBytes > 0
+            ? (int) Math.min(100, downloadedBytes * 100.0 / totalBytes)
+            : 0;
+        String title = failed
+            ? "Update download failed"
+            : completed
+                ? "Update downloaded"
+                : "Downloading MediaDock update";
+        String content = failed
+            ? "Open MediaDock and try again."
+            : completed
+                ? filename + " is ready to install."
+                : totalBytes > 0
+                    ? filename + " - " + progress + "%"
+                    : filename;
+
+        Bitmap appIcon = BitmapFactory.decodeResource(
+            context.getResources(),
+            R.mipmap.ic_launcher_foreground
+        );
+        Notification.Builder builder = Build.VERSION.SDK_INT >= Build.VERSION_CODES.O
+            ? new Notification.Builder(context, UPDATE_DOWNLOAD_CHANNEL_ID)
+            : new Notification.Builder(context);
+        Notification notification = builder
+            .setSmallIcon(R.drawable.ic_stat_mediadock)
+            .setLargeIcon(appIcon)
+            .setContentTitle(title)
+            .setContentText(content)
+            .setProgress(
+                totalBytes > 0 && !completed && !failed ? 100 : 0,
+                progress,
+                totalBytes <= 0 && !completed && !failed
+            )
+            .setCategory(Notification.CATEGORY_PROGRESS)
+            .setContentIntent(contentIntent)
+            .setOnlyAlertOnce(true)
+            .setOngoing(!completed && !failed)
+            .setAutoCancel(completed || failed)
+            .build();
+        manager.notify(UPDATE_DOWNLOAD_NOTIFICATION_ID, notification);
+    }
+
     private void showSavedNotification(String filename, String relativeDirectory) {
         Context context = getContext();
         if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU
@@ -1678,18 +1826,30 @@ public class MediaDockStoragePlugin extends Plugin {
         return connection;
     }
 
-    private static long copy(InputStream input, OutputStream output) throws Exception {
+    private static long copy(
+        InputStream input,
+        OutputStream output,
+        LongConsumer progressListener
+    ) throws Exception {
         if (input == null) {
             throw new IllegalStateException("The completed MediaDock download is missing.");
         }
         byte[] buffer = new byte[64 * 1024];
         int count;
         long total = 0;
+        long lastProgressAt = 0;
         while ((count = input.read(buffer)) != -1) {
             output.write(buffer, 0, count);
             total += count;
+            long now = System.currentTimeMillis();
+            if (progressListener != null
+                && (lastProgressAt == 0 || now - lastProgressAt >= 750)) {
+                progressListener.accept(total);
+                lastProgressAt = now;
+            }
         }
         output.flush();
+        if (progressListener != null) progressListener.accept(total);
         return total;
     }
 

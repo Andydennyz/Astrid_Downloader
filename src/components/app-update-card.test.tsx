@@ -6,6 +6,7 @@ const mocks = vi.hoisted(() => ({
   getInfo: vi.fn(),
   getPlatform: vi.fn(),
   checkForAppUpdate: vi.fn(),
+  requestDownloadNotificationPermission: vi.fn(),
   downloadToDownloads: vi.fn(),
   installDownloadedApk: vi.fn(),
 }));
@@ -23,6 +24,8 @@ vi.mock("@/services/app-updates.ts", () => ({
 }));
 
 vi.mock("@/services/native-storage.ts", () => ({
+  requestDownloadNotificationPermission:
+    mocks.requestDownloadNotificationPermission,
   downloadToDownloads: mocks.downloadToDownloads,
   installDownloadedApk: mocks.installDownloadedApk,
 }));
@@ -31,6 +34,9 @@ describe("AppUpdateCard", () => {
   beforeEach(() => {
     mocks.getInfo.mockResolvedValue({ build: "12", version: "1.0.11" });
     mocks.getPlatform.mockReturnValue("android");
+    mocks.requestDownloadNotificationPermission.mockResolvedValue({
+      granted: true,
+    });
     mocks.checkForAppUpdate.mockResolvedValue({
       hasUpdate: false,
       manifest: {
@@ -64,5 +70,44 @@ describe("AppUpdateCard", () => {
     expect(screen.getByRole("status")).toHaveTextContent(
       "MediaDock 1.0.11 is up to date (checked via GitHub Releases).",
     );
+  });
+
+  it("continues downloading when notification permission is denied", async () => {
+    mocks.checkForAppUpdate.mockResolvedValue({
+      hasUpdate: true,
+      manifest: {
+        versionCode: 13,
+        versionName: "1.0.12",
+        downloadUrl:
+          "https://github.com/Andydennyz/Astrid_Downloader/releases/download/v1.0.12/Media-dock.apk",
+        source: "github",
+      },
+    });
+    mocks.requestDownloadNotificationPermission.mockResolvedValue({
+      granted: false,
+    });
+    mocks.downloadToDownloads.mockResolvedValue({ path: "downloaded" });
+    mocks.installDownloadedApk.mockResolvedValue({ started: true });
+
+    render(<AppUpdateCard />);
+
+    fireEvent.click(
+      await screen.findByRole("button", { name: "Download update" }),
+    );
+
+    await waitFor(() => {
+      expect(
+        mocks.requestDownloadNotificationPermission,
+      ).toHaveBeenCalledOnce();
+      expect(mocks.downloadToDownloads).toHaveBeenCalledWith({
+        url: "https://github.com/Andydennyz/Astrid_Downloader/releases/download/v1.0.12/Media-dock.apk",
+        filename: "MediaDock-13.apk",
+        relativeDirectory: "Updates",
+        appUpdate: true,
+      });
+    });
+    expect(mocks.installDownloadedApk).toHaveBeenCalledWith({
+      relativePath: "Updates/MediaDock-13.apk",
+    });
   });
 });

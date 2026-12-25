@@ -11,8 +11,10 @@ import {
 import {
   downloadToDownloads,
   installDownloadedApk,
+  requestDownloadNotificationPermission,
 } from "@/services/native-storage.ts";
 import { errorMessage } from "@/services/errors.ts";
+import { toast } from "sonner";
 
 type UpdateState =
   | { kind: "checking" }
@@ -76,10 +78,28 @@ export function AppUpdateCard() {
     const relativePath = `Updates/${filename}`;
     setBusy(true);
     try {
+      try {
+        const { granted } = await requestDownloadNotificationPermission();
+        if (!granted) {
+          toast.info("Update is downloading without a system notification", {
+            description:
+              "Allow MediaDock notifications in Android settings to see download progress.",
+          });
+        }
+      } catch (error) {
+        toast.error(
+          errorMessage(
+            error,
+            "Could not request update notification permission.",
+          ),
+        );
+      }
+
       await downloadToDownloads({
         url: manifest.downloadUrl,
         filename,
         relativeDirectory: "Updates",
+        appUpdate: true,
       });
       setInstalledPath(relativePath);
       await startInstaller(relativePath);

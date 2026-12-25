@@ -8,6 +8,8 @@ export type AppUpdateManifest = {
 
 const GITHUB_LATEST_RELEASE_URL =
   "https://api.github.com/repos/Andydennyz/Astrid_Downloader/releases/latest";
+const GITHUB_VERSION_PROPERTIES_URL =
+  "https://raw.githubusercontent.com/Andydennyz/Astrid_Downloader/version/android-apk-supabase/android/version.properties";
 const GITHUB_APK_ASSET_NAME = "Media-dock.apk";
 
 export function parseAppUpdateManifest(value: unknown): AppUpdateManifest {
@@ -143,6 +145,41 @@ async function fetchGitHubRelease(): Promise<AppUpdateManifest> {
   return parseGitHubRelease(await response.json());
 }
 
+function parseGitHubVersionProperties(text: string): AppUpdateManifest {
+  const versionCodeMatch = /^\s*VERSION_CODE\s*=\s*(\d+)\s*$/m.exec(text);
+  const versionNameMatch = /^\s*VERSION_NAME\s*=\s*(\d+\.\d+\.\d+)\s*$/m.exec(
+    text,
+  );
+  const versionCode = versionCodeMatch
+    ? Number(versionCodeMatch[1])
+    : Number.NaN;
+  const versionName = versionNameMatch?.[1];
+  if (!Number.isSafeInteger(versionCode) || versionCode < 1 || !versionName) {
+    throw new Error(
+      "The GitHub version properties do not contain a valid Android version.",
+    );
+  }
+
+  return {
+    versionCode,
+    versionName,
+    downloadUrl: `https://github.com/Andydennyz/Astrid_Downloader/releases/download/v${versionName}/${GITHUB_APK_ASSET_NAME}`,
+    source: "github",
+  };
+}
+
+async function fetchGitHubVersionProperties(): Promise<AppUpdateManifest> {
+  const response = await fetch(GITHUB_VERSION_PROPERTIES_URL, {
+    cache: "no-store",
+  });
+  if (!response.ok) {
+    throw new Error(
+      `Could not read GitHub version metadata (HTTP ${response.status}).`,
+    );
+  }
+  return parseGitHubVersionProperties(await response.text());
+}
+
 async function fetchWebsiteManifest(
   manifestUrlValue: string,
 ): Promise<AppUpdateManifest> {
@@ -175,7 +212,20 @@ export async function checkForAppUpdate(installedVersionCode: number) {
   try {
     githubManifest = await fetchGitHubRelease();
   } catch (error) {
-    githubError = error;
+    try {
+      githubManifest = await fetchGitHubVersionProperties();
+    } catch (metadataError) {
+      const releaseMessage =
+        error instanceof Error ? error.message : String(error);
+      const metadataMessage =
+        metadataError instanceof Error
+          ? metadataError.message
+          : String(metadataError);
+      githubError = new Error(
+        `GitHub Releases check failed: ${releaseMessage} GitHub version metadata fallback failed: ${metadataMessage}`,
+        { cause: metadataError },
+      );
+    }
   }
 
   if (githubManifest && githubManifest.versionCode > installedVersionCode) {
