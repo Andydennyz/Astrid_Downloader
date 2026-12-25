@@ -297,11 +297,11 @@ same version. To make a minor or major release instead, set
 running the command; the default is `patch`. Failed build attempts may leave a
 version number unused, which is safe for Android release numbering.
 
-Use JDK 21 (JDK 17 through 24 are supported by the current Gradle wrapper). For
-a signed release, set `MEDIADOCK_KEYSTORE_PATH`, `MEDIADOCK_STORE_PASSWORD`,
-and `MEDIADOCK_KEY_PASSWORD` in the build environment. Without these values,
-Gradle produces an unsigned APK that cannot be installed as a normal release
-update. The APK is written under
+Use JDK 21 (JDK 17 through 24 are supported by the current Gradle wrapper). Set
+`MEDIADOCK_KEYSTORE_PATH`, `MEDIADOCK_STORE_PASSWORD`, and
+`MEDIADOCK_KEY_PASSWORD` in the root `.env` file or build environment. The
+release script loads those values without printing them and stops before
+incrementing the app version if signing is not configured. The APK is written under
 `android\app\build\outputs\apk\release\`.
 
 ### Android app updates

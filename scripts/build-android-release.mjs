@@ -1,6 +1,7 @@
 import { spawnSync } from "node:child_process";
 import { dirname, resolve } from "node:path";
 import { fileURLToPath } from "node:url";
+import { loadEnv } from "vite";
 import { bumpReleaseVersion } from "./release-version.mjs";
 
 const projectRoot = resolve(dirname(fileURLToPath(import.meta.url)), "..");
@@ -24,13 +25,19 @@ const signingVariables = [
   "MEDIADOCK_STORE_PASSWORD",
   "MEDIADOCK_KEY_PASSWORD",
 ];
+const fileEnv = loadEnv("production", projectRoot, "MEDIADOCK_");
+for (const name of signingVariables) {
+  const value = process.env[name] || fileEnv[name];
+  if (value) process.env[name] = value;
+}
+
 const missingSigningVariables = signingVariables.filter(
   (name) => !process.env[name],
 );
 
 if (missingSigningVariables.length > 0) {
-  console.warn(
-    "Release signing is not configured; Gradle will produce an unsigned APK.",
+  throw new Error(
+    `Release signing is required. Set ${missingSigningVariables.join(", ")} in the root .env file or build environment; refusing to produce an unsigned APK.`,
   );
 }
 
