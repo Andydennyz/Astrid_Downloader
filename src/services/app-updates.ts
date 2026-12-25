@@ -3,7 +3,12 @@ export type AppUpdateManifest = {
   versionName: string;
   downloadUrl: string;
   releaseNotes?: string;
+  source: "website" | "github";
 };
+
+const GITHUB_LATEST_RELEASE_URL =
+  "https://api.github.com/repos/Andydennyz/Astrid_Downloader/releases/latest";
+const GITHUB_APK_ASSET_NAME = "Media-dock.apk";
 
 export function parseAppUpdateManifest(value: unknown): AppUpdateManifest {
   if (!value || typeof value !== "object") {
@@ -44,23 +49,106 @@ export function parseAppUpdateManifest(value: unknown): AppUpdateManifest {
     versionCode: manifest.versionCode as number,
     versionName: manifest.versionName,
     downloadUrl: downloadUrl.toString(),
+    source: "website",
     ...(typeof manifest.releaseNotes === "string"
       ? { releaseNotes: manifest.releaseNotes }
       : {}),
   };
 }
 
-export async function checkForAppUpdate(installedVersionCode: number) {
-  const updateManifestUrl = (
-    import.meta.env.VITE_ANDROID_UPDATE_MANIFEST_URL as string | undefined
-  )?.trim();
-  if (!updateManifestUrl) {
-    return { configured: false as const };
+export function parseGitHubRelease(value: unknown): AppUpdateManifest {
+  if (!value || typeof value !== "object") {
+    throw new Error("The GitHub release response is not a valid JSON object.");
   }
 
+  const release = value as Record<string, unknown>;
+  if (release.draft === true || release.prerelease === true) {
+    throw new Error(
+      "The latest GitHub release is not a stable published release.",
+    );
+  }
+
+  const tagMatch =
+    typeof release.tag_name === "string"
+      ? /^v?(\d+\.\d+\.\d+)$/.exec(release.tag_name)
+      : null;
+  if (!tagMatch) {
+    throw new Error(
+      "The latest GitHub release tag must use major.minor.patch format.",
+    );
+  }
+
+  const versionCodeMatch =
+    typeof release.body === "string"
+      ? /version[\s_-]*code\s*[:=]?\s*(\d+)/i.exec(release.body)
+      : null;
+  const versionCode = versionCodeMatch
+    ? Number(versionCodeMatch[1])
+    : Number.NaN;
+  if (!Number.isSafeInteger(versionCode) || versionCode < 1) {
+    throw new Error(
+      "The GitHub release notes must include its Android version code.",
+    );
+  }
+
+  const assets = Array.isArray(release.assets) ? release.assets : [];
+  const apk = assets.find(
+    (asset: unknown) =>
+      asset &&
+      typeof asset === "object" &&
+      (asset as Record<string, unknown>).name === GITHUB_APK_ASSET_NAME,
+  ) as Record<string, unknown> | undefined;
+  if (typeof apk?.browser_download_url !== "string") {
+    throw new Error(
+      `The latest GitHub release does not include ${GITHUB_APK_ASSET_NAME}.`,
+    );
+  }
+
+  let downloadUrl: URL;
+  try {
+    downloadUrl = new URL(apk.browser_download_url);
+  } catch {
+    throw new Error("The GitHub APK download link is invalid.");
+  }
+  if (
+    downloadUrl.protocol !== "https:" ||
+    downloadUrl.hostname !== "github.com"
+  ) {
+    throw new Error("The GitHub APK download link is not a trusted HTTPS URL.");
+  }
+
+  return {
+    versionCode,
+    versionName: tagMatch[1],
+    downloadUrl: downloadUrl.toString(),
+    ...(typeof release.body === "string" && release.body.trim()
+      ? { releaseNotes: release.body.trim() }
+      : {}),
+    source: "github",
+  };
+}
+
+async function fetchGitHubRelease(): Promise<AppUpdateManifest> {
+  const response = await fetch(GITHUB_LATEST_RELEASE_URL, {
+    headers: {
+      Accept: "application/vnd.github+json",
+      "X-GitHub-Api-Version": "2022-11-28",
+    },
+  });
+  if (!response.ok) {
+    throw new Error(
+      `Could not check GitHub Releases (HTTP ${response.status}).`,
+    );
+  }
+  return parseGitHubRelease(await response.json());
+}
+
+async function fetchWebsiteManifest(
+  manifestUrlValue: string,
+): Promise<AppUpdateManifest> {
   let manifestUrl: URL;
   try {
-    manifestUrl = new URL(updateManifestUrl);
+    manifestUrl = new URL(manifestUrlValue);
   } catch {
     throw new Error("The update manifest URL is invalid.");
   }
@@ -70,12 +158,53 @@ export async function checkForAppUpdate(installedVersionCode: number) {
 
   const response = await fetch(manifestUrl);
   if (!response.ok) {
-    throw new Error(`Could not check for updates (HTTP ${response.status}).`);
+    throw new Error(
+      `Could not check for website updates (HTTP ${response.status}).`,
+    );
+  }
+  return parseAppUpdateManifest(await response.json());
+}
+
+export async function checkForAppUpdate(installedVersionCode: number) {
+  const updateManifestUrl = (
+    import.meta.env.VITE_ANDROID_UPDATE_MANIFEST_URL as string | undefined
+  )?.trim();
+  let websiteError: unknown;
+  let manifest: AppUpdateManifest;
+
+  if (updateManifestUrl) {
+    try {
+      manifest = await fetchWebsiteManifest(updateManifestUrl);
+      return {
+        manifest,
+        hasUpdate: manifest.versionCode > installedVersionCode,
+      };
+    } catch (error) {
+      websiteError = error;
+    }
   }
 
-  const manifest = parseAppUpdateManifest(await response.json());
+  try {
+    manifest = await fetchGitHubRelease();
+  } catch (githubError) {
+    if (websiteError) {
+      const websiteMessage =
+        websiteError instanceof Error
+          ? websiteError.message
+          : String(websiteError);
+      const githubMessage =
+        githubError instanceof Error
+          ? githubError.message
+          : String(githubError);
+      throw new Error(
+        `Website update check failed: ${websiteMessage} GitHub fallback failed: ${githubMessage}`,
+        { cause: githubError },
+      );
+    }
+    throw githubError;
+  }
+
   return {
-    configured: true as const,
     manifest,
     hasUpdate: manifest.versionCode > installedVersionCode,
   };

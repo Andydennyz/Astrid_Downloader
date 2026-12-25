@@ -16,8 +16,7 @@ import { errorMessage } from "@/services/errors.ts";
 
 type UpdateState =
   | { kind: "checking" }
-  | { kind: "unconfigured" }
-  | { kind: "current"; version: string }
+  | { kind: "current"; version: string; source: "website" | "github" }
   | {
       kind: "available";
       version: string;
@@ -45,16 +44,18 @@ export function AppUpdateCard() {
       }
 
       const result = await checkForAppUpdate(installedVersionCode);
-      if (!result.configured) {
-        setState({ kind: "unconfigured" });
-      } else if (result.hasUpdate) {
+      if (result.hasUpdate) {
         setState({
           kind: "available",
           version: appInfo.version,
           manifest: result.manifest,
         });
       } else {
-        setState({ kind: "current", version: appInfo.version });
+        setState({
+          kind: "current",
+          version: appInfo.version,
+          source: result.manifest.source,
+        });
       }
     } catch (error) {
       setState({
@@ -128,13 +129,11 @@ export function AppUpdateCard() {
           <p className="mt-1 text-sm text-muted-foreground">
             {state.kind === "checking"
               ? "Checking for the latest MediaDock version…"
-              : state.kind === "unconfigured"
-                ? "Update checking is not configured yet. Set VITE_ANDROID_UPDATE_MANIFEST_URL when your distribution page is ready."
-                : state.kind === "current"
-                  ? `MediaDock ${state.version} is up to date.`
-                  : state.kind === "available"
-                    ? `MediaDock ${state.manifest.versionName} is available (installed: ${state.version}).`
-                    : state.message}
+              : state.kind === "current"
+                ? `MediaDock ${state.version} is up to date${state.source === "github" ? " (checked via GitHub Releases fallback)" : ""}.`
+                : state.kind === "available"
+                  ? `MediaDock ${state.manifest.versionName} is available (installed: ${state.version})${state.manifest.source === "github" ? " — found via GitHub Releases fallback" : ""}.`
+                  : state.message}
           </p>
           {state.kind === "available" && state.manifest.releaseNotes && (
             <p className="mt-2 whitespace-pre-wrap text-sm">

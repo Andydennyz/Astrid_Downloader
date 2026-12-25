@@ -326,6 +326,13 @@ the same release key as the installed app. Android may ask the user to allow
 MediaDock to install apps from this source, and the user must confirm the
 installation.
 
+If the website manifest cannot be fetched or validated, Android falls back to
+the latest stable GitHub Release in `Andydennyz/Astrid_Downloader`. Keep its
+tag in `vMAJOR.MINOR.PATCH` format, upload the APK asset as `Media-dock.apk`,
+and include `version code N` in the release notes (for example,
+`Android release 1.0.12 (version code 13).`). A successful website manifest
+remains the primary source; GitHub is used only when that check fails.
+
 ## MediaDock Transfer
 
 MediaDock Transfer is currently available in the Android app and sends files
