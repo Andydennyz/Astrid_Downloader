@@ -1,0 +1,34 @@
+{
+    "logs": [
+        {
+            "outputFile": "capacitor.cordova.android.plugins.capacitor-cordova-android-plugins-release-24:/values-v24/values-v24.xml",
+            "map": [
+                {
+                    "source": "C:\\Users\\AndyDennis\\.gradle\\caches\\8.14.3\\transforms\\d5806078d25d574f0ddd281c6998c6bd\\transformed\\appcompat-1.8.0\\res\\values-v24\\values-v24.xml",
+                    "from": {
+                        "startLines": "2,3",
+                        "startColumns": "4,4",
+                        "startOffsets": "55,212",
+                        "endColumns": "156,134",
+                        "endOffsets": "207,342"
+                    }
+                }
+            ]
+        },
+        {
+            "outputFile": "capacitor.cordova.android.plugins.capacitor-cordova-android-plugins-mergeReleaseResources-22:/values-v24/values-v24.xml",
+            "map": [
+                {
+                    "source": "C:\\Users\\AndyDennis\\.gradle\\caches\\8.14.3\\transforms\\d5806078d25d574f0ddd281c6998c6bd\\transformed\\appcompat-1.8.0\\res\\values-v24\\values-v24.xml",
+                    "from": {
+                        "startLines": "2,3",
+                        "startColumns": "4,4",
+                        "startOffsets": "55,212",
+                        "endColumns": "156,134",
+                        "endOffsets": "207,342"
+                    }
+                }
+            ]
+        }
+    ]
+}
