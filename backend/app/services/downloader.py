@@ -500,7 +500,7 @@ class DownloadWorker:
                 return
 
             loop = asyncio.get_running_loop()
-            progress_updates: asyncio.Queue[dict[str, Any] | None] = asyncio.Queue(maxsize=1)
+            progress_updates: asyncio.Queue[dict[str, Any] | None] = asyncio.Queue(maxsize=2)
             progress_task = asyncio.create_task(self._sync_progress_loop(job_id, progress_updates))
             progress_state: dict[str, Any] = {
                 "downloaded_bytes": 0,
