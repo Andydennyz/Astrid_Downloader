@@ -1,0 +1,1 @@
+var e=class extends Error{code;constructor(e,t){super(t),this.name=`ServiceError`,this.code=e}};function t(t,n){return t instanceof e||t instanceof Error&&t.message?t.message:n}export{t as n,e as t};

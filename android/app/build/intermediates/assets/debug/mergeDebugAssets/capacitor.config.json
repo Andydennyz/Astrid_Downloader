@@ -1,0 +1,5 @@
+{
+	"appId": "com.mediadock.app",
+	"appName": "MediaDock",
+	"webDir": "dist/android/client"
+}

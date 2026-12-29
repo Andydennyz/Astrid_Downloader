@@ -1,4 +1,4 @@
-import { afterEach, describe, expect, it, vi } from "vitest";
+import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 
 const {
   getSupabaseSession,
@@ -29,6 +29,11 @@ import { createHttpServices } from "./http.ts";
 import { BROWSER_DOWNLOADS_MODE } from "./device-storage.ts";
 
 describe("HTTP service authentication", () => {
+  beforeEach(() => {
+    vi.stubEnv("VITE_API_BASE_URL", "");
+    vi.stubEnv("VITE_BACKEND_URL", "");
+  });
+
   afterEach(() => {
     vi.useRealTimers();
     vi.unstubAllGlobals();

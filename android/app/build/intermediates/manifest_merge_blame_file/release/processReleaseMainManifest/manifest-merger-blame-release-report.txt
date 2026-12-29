@@ -1,0 +1,259 @@
+1<?xml version="1.0" encoding="utf-8"?>
+2<manifest xmlns:android="http://schemas.android.com/apk/res/android"
+3    package="com.mediadock.app"
+4    android:versionCode="14"
+5    android:versionName="1.0.13" >
+6
+7    <uses-sdk
+8        android:minSdkVersion="24"
+9        android:targetSdkVersion="36" />
+10
+11    <!-- Permissions -->
+12
+13    <uses-permission android:name="android.permission.INTERNET" />
+13-->C:\Users\AndyDennis\Astrid-MediaDock-Android\android\app\src\main\AndroidManifest.xml:66:5-67
+13-->C:\Users\AndyDennis\Astrid-MediaDock-Android\android\app\src\main\AndroidManifest.xml:66:22-64
+14    <uses-permission android:name="android.permission.ACCESS_NETWORK_STATE" />
+14-->C:\Users\AndyDennis\Astrid-MediaDock-Android\android\app\src\main\AndroidManifest.xml:67:5-79
+14-->C:\Users\AndyDennis\Astrid-MediaDock-Android\android\app\src\main\AndroidManifest.xml:67:22-76
+15    <uses-permission android:name="android.permission.ACCESS_WIFI_STATE" />
+15-->C:\Users\AndyDennis\Astrid-MediaDock-Android\android\app\src\main\AndroidManifest.xml:68:5-76
+15-->C:\Users\AndyDennis\Astrid-MediaDock-Android\android\app\src\main\AndroidManifest.xml:68:22-73
+16    <uses-permission android:name="android.permission.MODIFY_AUDIO_SETTINGS" />
+16-->C:\Users\AndyDennis\Astrid-MediaDock-Android\android\app\src\main\AndroidManifest.xml:69:5-80
+16-->C:\Users\AndyDennis\Astrid-MediaDock-Android\android\app\src\main\AndroidManifest.xml:69:22-77
+17    <uses-permission
+17-->C:\Users\AndyDennis\Astrid-MediaDock-Android\android\app\src\main\AndroidManifest.xml:70:5-108
+18        android:name="android.permission.WRITE_EXTERNAL_STORAGE"
+18-->C:\Users\AndyDennis\Astrid-MediaDock-Android\android\app\src\main\AndroidManifest.xml:70:22-78
+19        android:maxSdkVersion="28" />
+19-->C:\Users\AndyDennis\Astrid-MediaDock-Android\android\app\src\main\AndroidManifest.xml:70:79-105
+20    <uses-permission
+20-->C:\Users\AndyDennis\Astrid-MediaDock-Android\android\app\src\main\AndroidManifest.xml:71:5-107
+21        android:name="android.permission.READ_EXTERNAL_STORAGE"
+21-->C:\Users\AndyDennis\Astrid-MediaDock-Android\android\app\src\main\AndroidManifest.xml:71:22-77
+22        android:maxSdkVersion="32" />
+22-->C:\Users\AndyDennis\Astrid-MediaDock-Android\android\app\src\main\AndroidManifest.xml:71:78-104
+23    <uses-permission android:name="android.permission.READ_MEDIA_AUDIO" />
+23-->C:\Users\AndyDennis\Astrid-MediaDock-Android\android\app\src\main\AndroidManifest.xml:72:5-75
+23-->C:\Users\AndyDennis\Astrid-MediaDock-Android\android\app\src\main\AndroidManifest.xml:72:22-72
+24    <uses-permission android:name="android.permission.READ_MEDIA_VIDEO" />
+24-->C:\Users\AndyDennis\Astrid-MediaDock-Android\android\app\src\main\AndroidManifest.xml:73:5-75
+24-->C:\Users\AndyDennis\Astrid-MediaDock-Android\android\app\src\main\AndroidManifest.xml:73:22-72
+25    <uses-permission android:name="android.permission.READ_MEDIA_VISUAL_USER_SELECTED" />
+25-->C:\Users\AndyDennis\Astrid-MediaDock-Android\android\app\src\main\AndroidManifest.xml:74:5-90
+25-->C:\Users\AndyDennis\Astrid-MediaDock-Android\android\app\src\main\AndroidManifest.xml:74:22-87
+26    <uses-permission android:name="android.permission.POST_NOTIFICATIONS" />
+26-->C:\Users\AndyDennis\Astrid-MediaDock-Android\android\app\src\main\AndroidManifest.xml:75:5-77
+26-->C:\Users\AndyDennis\Astrid-MediaDock-Android\android\app\src\main\AndroidManifest.xml:75:22-74
+27    <uses-permission android:name="android.permission.FOREGROUND_SERVICE" />
+27-->C:\Users\AndyDennis\Astrid-MediaDock-Android\android\app\src\main\AndroidManifest.xml:76:5-77
+27-->C:\Users\AndyDennis\Astrid-MediaDock-Android\android\app\src\main\AndroidManifest.xml:76:22-74
+28    <uses-permission android:name="android.permission.FOREGROUND_SERVICE_MEDIA_PLAYBACK" />
+28-->C:\Users\AndyDennis\Astrid-MediaDock-Android\android\app\src\main\AndroidManifest.xml:77:5-92
+28-->C:\Users\AndyDennis\Astrid-MediaDock-Android\android\app\src\main\AndroidManifest.xml:77:22-89
+29    <uses-permission android:name="android.permission.FOREGROUND_SERVICE_DATA_SYNC" />
+29-->C:\Users\AndyDennis\Astrid-MediaDock-Android\android\app\src\main\AndroidManifest.xml:78:5-87
+29-->C:\Users\AndyDennis\Astrid-MediaDock-Android\android\app\src\main\AndroidManifest.xml:78:22-84
+30    <uses-permission android:name="android.permission.CAMERA" />
+30-->C:\Users\AndyDennis\Astrid-MediaDock-Android\android\app\src\main\AndroidManifest.xml:79:5-65
+30-->C:\Users\AndyDennis\Astrid-MediaDock-Android\android\app\src\main\AndroidManifest.xml:79:22-62
+31    <uses-permission android:name="android.permission.WAKE_LOCK" />
+31-->C:\Users\AndyDennis\Astrid-MediaDock-Android\android\app\src\main\AndroidManifest.xml:80:5-68
+31-->C:\Users\AndyDennis\Astrid-MediaDock-Android\android\app\src\main\AndroidManifest.xml:80:22-65
+32    <uses-permission android:name="android.permission.REQUEST_INSTALL_PACKAGES" />
+32-->C:\Users\AndyDennis\Astrid-MediaDock-Android\android\app\src\main\AndroidManifest.xml:81:5-83
+32-->C:\Users\AndyDennis\Astrid-MediaDock-Android\android\app\src\main\AndroidManifest.xml:81:22-80
+33
+34    <permission
+34-->[androidx.core:core:1.17.0] C:\Users\AndyDennis\.gradle\caches\8.14.3\transforms\ebe433237ddacc9812ff543e7bc3b907\transformed\core-1.17.0\AndroidManifest.xml:22:5-24:47
+35        android:name="com.mediadock.app.DYNAMIC_RECEIVER_NOT_EXPORTED_PERMISSION"
+35-->[androidx.core:core:1.17.0] C:\Users\AndyDennis\.gradle\caches\8.14.3\transforms\ebe433237ddacc9812ff543e7bc3b907\transformed\core-1.17.0\AndroidManifest.xml:23:9-81
+36        android:protectionLevel="signature" />
+36-->[androidx.core:core:1.17.0] C:\Users\AndyDennis\.gradle\caches\8.14.3\transforms\ebe433237ddacc9812ff543e7bc3b907\transformed\core-1.17.0\AndroidManifest.xml:24:9-44
+37
+38    <uses-permission android:name="com.mediadock.app.DYNAMIC_RECEIVER_NOT_EXPORTED_PERMISSION" />
+38-->[androidx.core:core:1.17.0] C:\Users\AndyDennis\.gradle\caches\8.14.3\transforms\ebe433237ddacc9812ff543e7bc3b907\transformed\core-1.17.0\AndroidManifest.xml:26:5-97
+38-->[androidx.core:core:1.17.0] C:\Users\AndyDennis\.gradle\caches\8.14.3\transforms\ebe433237ddacc9812ff543e7bc3b907\transformed\core-1.17.0\AndroidManifest.xml:26:22-94
+39
+40    <application
+40-->C:\Users\AndyDennis\Astrid-MediaDock-Android\android\app\src\main\AndroidManifest.xml:4:5-62:19
+41        android:allowBackup="true"
+41-->C:\Users\AndyDennis\Astrid-MediaDock-Android\android\app\src\main\AndroidManifest.xml:5:9-35
+42        android:appComponentFactory="androidx.core.app.CoreComponentFactory"
+42-->[androidx.core:core:1.17.0] C:\Users\AndyDennis\.gradle\caches\8.14.3\transforms\ebe433237ddacc9812ff543e7bc3b907\transformed\core-1.17.0\AndroidManifest.xml:28:18-86
+43        android:extractNativeLibs="false"
+44        android:icon="@mipmap/ic_launcher"
+44-->C:\Users\AndyDennis\Astrid-MediaDock-Android\android\app\src\main\AndroidManifest.xml:6:9-43
+45        android:label="@string/app_name"
+45-->C:\Users\AndyDennis\Astrid-MediaDock-Android\android\app\src\main\AndroidManifest.xml:7:9-41
+46        android:roundIcon="@mipmap/ic_launcher_round"
+46-->C:\Users\AndyDennis\Astrid-MediaDock-Android\android\app\src\main\AndroidManifest.xml:8:9-54
+47        android:supportsRtl="true"
+47-->C:\Users\AndyDennis\Astrid-MediaDock-Android\android\app\src\main\AndroidManifest.xml:9:9-35
+48        android:theme="@style/AppTheme"
+48-->C:\Users\AndyDennis\Astrid-MediaDock-Android\android\app\src\main\AndroidManifest.xml:11:9-40
+49        android:usesCleartextTraffic="true" >
+49-->C:\Users\AndyDennis\Astrid-MediaDock-Android\android\app\src\main\AndroidManifest.xml:10:9-44
+50        <activity
+50-->C:\Users\AndyDennis\Astrid-MediaDock-Android\android\app\src\main\AndroidManifest.xml:13:9-39:20
+51            android:name="com.mediadock.app.MainActivity"
+51-->C:\Users\AndyDennis\Astrid-MediaDock-Android\android\app\src\main\AndroidManifest.xml:15:13-41
+52            android:configChanges="orientation|keyboardHidden|keyboard|screenSize|locale|smallestScreenSize|screenLayout|uiMode|navigation|density"
+52-->C:\Users\AndyDennis\Astrid-MediaDock-Android\android\app\src\main\AndroidManifest.xml:14:13-148
+53            android:exported="true"
+53-->C:\Users\AndyDennis\Astrid-MediaDock-Android\android\app\src\main\AndroidManifest.xml:19:13-36
+54            android:label="@string/title_activity_main"
+54-->C:\Users\AndyDennis\Astrid-MediaDock-Android\android\app\src\main\AndroidManifest.xml:16:13-56
+55            android:launchMode="singleTask"
+55-->C:\Users\AndyDennis\Astrid-MediaDock-Android\android\app\src\main\AndroidManifest.xml:18:13-44
+56            android:theme="@style/AppTheme.NoActionBarLaunch" >
+56-->C:\Users\AndyDennis\Astrid-MediaDock-Android\android\app\src\main\AndroidManifest.xml:17:13-62
+57            <intent-filter>
+57-->C:\Users\AndyDennis\Astrid-MediaDock-Android\android\app\src\main\AndroidManifest.xml:21:13-24:29
+58                <action android:name="android.intent.action.MAIN" />
+58-->C:\Users\AndyDennis\Astrid-MediaDock-Android\android\app\src\main\AndroidManifest.xml:22:17-69
+58-->C:\Users\AndyDennis\Astrid-MediaDock-Android\android\app\src\main\AndroidManifest.xml:22:25-66
+59
+60                <category android:name="android.intent.category.LAUNCHER" />
+60-->C:\Users\AndyDennis\Astrid-MediaDock-Android\android\app\src\main\AndroidManifest.xml:23:17-77
+60-->C:\Users\AndyDennis\Astrid-MediaDock-Android\android\app\src\main\AndroidManifest.xml:23:27-74
+61            </intent-filter>
+62            <intent-filter>
+62-->C:\Users\AndyDennis\Astrid-MediaDock-Android\android\app\src\main\AndroidManifest.xml:26:13-31:29
+63                <action android:name="android.intent.action.VIEW" />
+63-->C:\Users\AndyDennis\Astrid-MediaDock-Android\android\app\src\main\AndroidManifest.xml:27:17-69
+63-->C:\Users\AndyDennis\Astrid-MediaDock-Android\android\app\src\main\AndroidManifest.xml:27:25-66
+64
+65                <category android:name="android.intent.category.DEFAULT" />
+65-->C:\Users\AndyDennis\Astrid-MediaDock-Android\android\app\src\main\AndroidManifest.xml:28:17-76
+65-->C:\Users\AndyDennis\Astrid-MediaDock-Android\android\app\src\main\AndroidManifest.xml:28:27-73
+66                <category android:name="android.intent.category.BROWSABLE" />
+66-->C:\Users\AndyDennis\Astrid-MediaDock-Android\android\app\src\main\AndroidManifest.xml:29:17-78
+66-->C:\Users\AndyDennis\Astrid-MediaDock-Android\android\app\src\main\AndroidManifest.xml:29:27-75
+67
+68                <data android:scheme="@string/custom_url_scheme" />
+68-->C:\Users\AndyDennis\Astrid-MediaDock-Android\android\app\src\main\AndroidManifest.xml:30:17-68
+68-->C:\Users\AndyDennis\Astrid-MediaDock-Android\android\app\src\main\AndroidManifest.xml:30:23-65
+69            </intent-filter>
+70            <intent-filter>
+70-->C:\Users\AndyDennis\Astrid-MediaDock-Android\android\app\src\main\AndroidManifest.xml:33:13-37:29
+71                <action android:name="android.intent.action.SEND" />
+71-->C:\Users\AndyDennis\Astrid-MediaDock-Android\android\app\src\main\AndroidManifest.xml:34:17-69
+71-->C:\Users\AndyDennis\Astrid-MediaDock-Android\android\app\src\main\AndroidManifest.xml:34:25-66
+72
+73                <category android:name="android.intent.category.DEFAULT" />
+73-->C:\Users\AndyDennis\Astrid-MediaDock-Android\android\app\src\main\AndroidManifest.xml:28:17-76
+73-->C:\Users\AndyDennis\Astrid-MediaDock-Android\android\app\src\main\AndroidManifest.xml:28:27-73
+74
+75                <data android:mimeType="text/plain" />
+75-->C:\Users\AndyDennis\Astrid-MediaDock-Android\android\app\src\main\AndroidManifest.xml:30:17-68
+75-->C:\Users\AndyDennis\Astrid-MediaDock-Android\android\app\src\main\AndroidManifest.xml:36:23-52
+76            </intent-filter>
+77        </activity>
+78
+79        <service
+79-->C:\Users\AndyDennis\Astrid-MediaDock-Android\android\app\src\main\AndroidManifest.xml:41:9-45:44
+80            android:name="com.mediadock.app.MediaDockBackgroundPlaybackService"
+80-->C:\Users\AndyDennis\Astrid-MediaDock-Android\android\app\src\main\AndroidManifest.xml:42:13-63
+81            android:exported="false"
+81-->C:\Users\AndyDennis\Astrid-MediaDock-Android\android\app\src\main\AndroidManifest.xml:43:13-37
+82            android:foregroundServiceType="mediaPlayback"
+82-->C:\Users\AndyDennis\Astrid-MediaDock-Android\android\app\src\main\AndroidManifest.xml:44:13-58
+83            android:stopWithTask="false" />
+83-->C:\Users\AndyDennis\Astrid-MediaDock-Android\android\app\src\main\AndroidManifest.xml:45:13-41
+84        <service
+84-->C:\Users\AndyDennis\Astrid-MediaDock-Android\android\app\src\main\AndroidManifest.xml:47:9-51:44
+85            android:name="com.mediadock.app.MediaDockTransferService"
+85-->C:\Users\AndyDennis\Astrid-MediaDock-Android\android\app\src\main\AndroidManifest.xml:48:13-53
+86            android:exported="false"
+86-->C:\Users\AndyDennis\Astrid-MediaDock-Android\android\app\src\main\AndroidManifest.xml:49:13-37
+87            android:foregroundServiceType="dataSync"
+87-->C:\Users\AndyDennis\Astrid-MediaDock-Android\android\app\src\main\AndroidManifest.xml:50:13-53
+88            android:stopWithTask="false" />
+88-->C:\Users\AndyDennis\Astrid-MediaDock-Android\android\app\src\main\AndroidManifest.xml:51:13-41
+89
+90        <provider
+91            android:name="androidx.core.content.FileProvider"
+91-->C:\Users\AndyDennis\Astrid-MediaDock-Android\android\app\src\main\AndroidManifest.xml:54:13-62
+92            android:authorities="com.mediadock.app.fileprovider"
+92-->C:\Users\AndyDennis\Astrid-MediaDock-Android\android\app\src\main\AndroidManifest.xml:55:13-64
+93            android:exported="false"
+93-->C:\Users\AndyDennis\Astrid-MediaDock-Android\android\app\src\main\AndroidManifest.xml:56:13-37
+94            android:grantUriPermissions="true" >
+94-->C:\Users\AndyDennis\Astrid-MediaDock-Android\android\app\src\main\AndroidManifest.xml:57:13-47
+95            <meta-data
+95-->C:\Users\AndyDennis\Astrid-MediaDock-Android\android\app\src\main\AndroidManifest.xml:58:13-60:64
+96                android:name="android.support.FILE_PROVIDER_PATHS"
+96-->C:\Users\AndyDennis\Astrid-MediaDock-Android\android\app\src\main\AndroidManifest.xml:59:17-67
+97                android:resource="@xml/file_paths" />
+97-->C:\Users\AndyDennis\Astrid-MediaDock-Android\android\app\src\main\AndroidManifest.xml:60:17-51
+98        </provider>
+99        <provider
+99-->[androidx.emoji2:emoji2:1.3.0] C:\Users\AndyDennis\.gradle\caches\8.14.3\transforms\8e4a95a4e57128b39086918b55c994ee\transformed\emoji2-1.3.0\AndroidManifest.xml:24:9-32:20
+100            android:name="androidx.startup.InitializationProvider"
+100-->[androidx.emoji2:emoji2:1.3.0] C:\Users\AndyDennis\.gradle\caches\8.14.3\transforms\8e4a95a4e57128b39086918b55c994ee\transformed\emoji2-1.3.0\AndroidManifest.xml:25:13-67
+101            android:authorities="com.mediadock.app.androidx-startup"
+101-->[androidx.emoji2:emoji2:1.3.0] C:\Users\AndyDennis\.gradle\caches\8.14.3\transforms\8e4a95a4e57128b39086918b55c994ee\transformed\emoji2-1.3.0\AndroidManifest.xml:26:13-68
+102            android:exported="false" >
+102-->[androidx.emoji2:emoji2:1.3.0] C:\Users\AndyDennis\.gradle\caches\8.14.3\transforms\8e4a95a4e57128b39086918b55c994ee\transformed\emoji2-1.3.0\AndroidManifest.xml:27:13-37
+103            <meta-data
+103-->[androidx.emoji2:emoji2:1.3.0] C:\Users\AndyDennis\.gradle\caches\8.14.3\transforms\8e4a95a4e57128b39086918b55c994ee\transformed\emoji2-1.3.0\AndroidManifest.xml:29:13-31:52
+104                android:name="androidx.emoji2.text.EmojiCompatInitializer"
+104-->[androidx.emoji2:emoji2:1.3.0] C:\Users\AndyDennis\.gradle\caches\8.14.3\transforms\8e4a95a4e57128b39086918b55c994ee\transformed\emoji2-1.3.0\AndroidManifest.xml:30:17-75
+105                android:value="androidx.startup" />
+105-->[androidx.emoji2:emoji2:1.3.0] C:\Users\AndyDennis\.gradle\caches\8.14.3\transforms\8e4a95a4e57128b39086918b55c994ee\transformed\emoji2-1.3.0\AndroidManifest.xml:31:17-49
+106            <meta-data
+106-->[androidx.lifecycle:lifecycle-process:2.6.2] C:\Users\AndyDennis\.gradle\caches\8.14.3\transforms\81b2bd653ad258a590cdba09b199f0b2\transformed\lifecycle-process-2.6.2\AndroidManifest.xml:29:13-31:52
+107                android:name="androidx.lifecycle.ProcessLifecycleInitializer"
+107-->[androidx.lifecycle:lifecycle-process:2.6.2] C:\Users\AndyDennis\.gradle\caches\8.14.3\transforms\81b2bd653ad258a590cdba09b199f0b2\transformed\lifecycle-process-2.6.2\AndroidManifest.xml:30:17-78
+108                android:value="androidx.startup" />
+108-->[androidx.lifecycle:lifecycle-process:2.6.2] C:\Users\AndyDennis\.gradle\caches\8.14.3\transforms\81b2bd653ad258a590cdba09b199f0b2\transformed\lifecycle-process-2.6.2\AndroidManifest.xml:31:17-49
+109            <meta-data
+109-->[androidx.profileinstaller:profileinstaller:1.4.0] C:\Users\AndyDennis\.gradle\caches\8.14.3\transforms\2bffc69b0a33e91a0380a1d2cabb7c02\transformed\profileinstaller-1.4.0\AndroidManifest.xml:29:13-31:52
+110                android:name="androidx.profileinstaller.ProfileInstallerInitializer"
+110-->[androidx.profileinstaller:profileinstaller:1.4.0] C:\Users\AndyDennis\.gradle\caches\8.14.3\transforms\2bffc69b0a33e91a0380a1d2cabb7c02\transformed\profileinstaller-1.4.0\AndroidManifest.xml:30:17-85
+111                android:value="androidx.startup" />
+111-->[androidx.profileinstaller:profileinstaller:1.4.0] C:\Users\AndyDennis\.gradle\caches\8.14.3\transforms\2bffc69b0a33e91a0380a1d2cabb7c02\transformed\profileinstaller-1.4.0\AndroidManifest.xml:31:17-49
+112        </provider>
+113
+114        <receiver
+114-->[androidx.profileinstaller:profileinstaller:1.4.0] C:\Users\AndyDennis\.gradle\caches\8.14.3\transforms\2bffc69b0a33e91a0380a1d2cabb7c02\transformed\profileinstaller-1.4.0\AndroidManifest.xml:34:9-52:20
+115            android:name="androidx.profileinstaller.ProfileInstallReceiver"
+115-->[androidx.profileinstaller:profileinstaller:1.4.0] C:\Users\AndyDennis\.gradle\caches\8.14.3\transforms\2bffc69b0a33e91a0380a1d2cabb7c02\transformed\profileinstaller-1.4.0\AndroidManifest.xml:35:13-76
+116            android:directBootAware="false"
+116-->[androidx.profileinstaller:profileinstaller:1.4.0] C:\Users\AndyDennis\.gradle\caches\8.14.3\transforms\2bffc69b0a33e91a0380a1d2cabb7c02\transformed\profileinstaller-1.4.0\AndroidManifest.xml:36:13-44
+117            android:enabled="true"
+117-->[androidx.profileinstaller:profileinstaller:1.4.0] C:\Users\AndyDennis\.gradle\caches\8.14.3\transforms\2bffc69b0a33e91a0380a1d2cabb7c02\transformed\profileinstaller-1.4.0\AndroidManifest.xml:37:13-35
+118            android:exported="true"
+118-->[androidx.profileinstaller:profileinstaller:1.4.0] C:\Users\AndyDennis\.gradle\caches\8.14.3\transforms\2bffc69b0a33e91a0380a1d2cabb7c02\transformed\profileinstaller-1.4.0\AndroidManifest.xml:38:13-36
+119            android:permission="android.permission.DUMP" >
+119-->[androidx.profileinstaller:profileinstaller:1.4.0] C:\Users\AndyDennis\.gradle\caches\8.14.3\transforms\2bffc69b0a33e91a0380a1d2cabb7c02\transformed\profileinstaller-1.4.0\AndroidManifest.xml:39:13-57
+120            <intent-filter>
+120-->[androidx.profileinstaller:profileinstaller:1.4.0] C:\Users\AndyDennis\.gradle\caches\8.14.3\transforms\2bffc69b0a33e91a0380a1d2cabb7c02\transformed\profileinstaller-1.4.0\AndroidManifest.xml:40:13-42:29
+121                <action android:name="androidx.profileinstaller.action.INSTALL_PROFILE" />
+121-->[androidx.profileinstaller:profileinstaller:1.4.0] C:\Users\AndyDennis\.gradle\caches\8.14.3\transforms\2bffc69b0a33e91a0380a1d2cabb7c02\transformed\profileinstaller-1.4.0\AndroidManifest.xml:41:17-91
+121-->[androidx.profileinstaller:profileinstaller:1.4.0] C:\Users\AndyDennis\.gradle\caches\8.14.3\transforms\2bffc69b0a33e91a0380a1d2cabb7c02\transformed\profileinstaller-1.4.0\AndroidManifest.xml:41:25-88
+122            </intent-filter>
+123            <intent-filter>
+123-->[androidx.profileinstaller:profileinstaller:1.4.0] C:\Users\AndyDennis\.gradle\caches\8.14.3\transforms\2bffc69b0a33e91a0380a1d2cabb7c02\transformed\profileinstaller-1.4.0\AndroidManifest.xml:43:13-45:29
+124                <action android:name="androidx.profileinstaller.action.SKIP_FILE" />
+124-->[androidx.profileinstaller:profileinstaller:1.4.0] C:\Users\AndyDennis\.gradle\caches\8.14.3\transforms\2bffc69b0a33e91a0380a1d2cabb7c02\transformed\profileinstaller-1.4.0\AndroidManifest.xml:44:17-85
+124-->[androidx.profileinstaller:profileinstaller:1.4.0] C:\Users\AndyDennis\.gradle\caches\8.14.3\transforms\2bffc69b0a33e91a0380a1d2cabb7c02\transformed\profileinstaller-1.4.0\AndroidManifest.xml:44:25-82
+125            </intent-filter>
+126            <intent-filter>
+126-->[androidx.profileinstaller:profileinstaller:1.4.0] C:\Users\AndyDennis\.gradle\caches\8.14.3\transforms\2bffc69b0a33e91a0380a1d2cabb7c02\transformed\profileinstaller-1.4.0\AndroidManifest.xml:46:13-48:29
+127                <action android:name="androidx.profileinstaller.action.SAVE_PROFILE" />
+127-->[androidx.profileinstaller:profileinstaller:1.4.0] C:\Users\AndyDennis\.gradle\caches\8.14.3\transforms\2bffc69b0a33e91a0380a1d2cabb7c02\transformed\profileinstaller-1.4.0\AndroidManifest.xml:47:17-88
+127-->[androidx.profileinstaller:profileinstaller:1.4.0] C:\Users\AndyDennis\.gradle\caches\8.14.3\transforms\2bffc69b0a33e91a0380a1d2cabb7c02\transformed\profileinstaller-1.4.0\AndroidManifest.xml:47:25-85
+128            </intent-filter>
+129            <intent-filter>
+129-->[androidx.profileinstaller:profileinstaller:1.4.0] C:\Users\AndyDennis\.gradle\caches\8.14.3\transforms\2bffc69b0a33e91a0380a1d2cabb7c02\transformed\profileinstaller-1.4.0\AndroidManifest.xml:49:13-51:29
+130                <action android:name="androidx.profileinstaller.action.BENCHMARK_OPERATION" />
+130-->[androidx.profileinstaller:profileinstaller:1.4.0] C:\Users\AndyDennis\.gradle\caches\8.14.3\transforms\2bffc69b0a33e91a0380a1d2cabb7c02\transformed\profileinstaller-1.4.0\AndroidManifest.xml:50:17-95
+130-->[androidx.profileinstaller:profileinstaller:1.4.0] C:\Users\AndyDennis\.gradle\caches\8.14.3\transforms\2bffc69b0a33e91a0380a1d2cabb7c02\transformed\profileinstaller-1.4.0\AndroidManifest.xml:50:25-92
+131            </intent-filter>
+132        </receiver>
+133    </application>
+134
+135</manifest>

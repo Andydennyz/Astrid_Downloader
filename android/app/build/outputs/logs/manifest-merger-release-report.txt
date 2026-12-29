@@ -1,0 +1,442 @@
+-- Merging decision tree log ---
+provider#androidx.core.content.FileProvider
+INJECTED from C:\Users\AndyDennis\Astrid-MediaDock-Android\android\app\src\main\AndroidManifest.xml:53:9-61:20
+	android:grantUriPermissions
+		ADDED from C:\Users\AndyDennis\Astrid-MediaDock-Android\android\app\src\main\AndroidManifest.xml:57:13-47
+	android:authorities
+		INJECTED from C:\Users\AndyDennis\Astrid-MediaDock-Android\android\app\src\main\AndroidManifest.xml
+		ADDED from C:\Users\AndyDennis\Astrid-MediaDock-Android\android\app\src\main\AndroidManifest.xml:55:13-64
+	android:exported
+		ADDED from C:\Users\AndyDennis\Astrid-MediaDock-Android\android\app\src\main\AndroidManifest.xml:56:13-37
+	android:name
+		ADDED from C:\Users\AndyDennis\Astrid-MediaDock-Android\android\app\src\main\AndroidManifest.xml:54:13-62
+manifest
+ADDED from C:\Users\AndyDennis\Astrid-MediaDock-Android\android\app\src\main\AndroidManifest.xml:2:1-82:12
+INJECTED from C:\Users\AndyDennis\Astrid-MediaDock-Android\android\app\src\main\AndroidManifest.xml:2:1-82:12
+INJECTED from C:\Users\AndyDennis\Astrid-MediaDock-Android\android\app\src\main\AndroidManifest.xml:2:1-82:12
+INJECTED from C:\Users\AndyDennis\Astrid-MediaDock-Android\android\app\src\main\AndroidManifest.xml:2:1-82:12
+MERGED from [:capacitor-app] C:\Users\AndyDennis\Astrid-MediaDock-Android\node_modules\@capacitor\app\android\build\intermediates\merged_manifest\release\processReleaseManifest\AndroidManifest.xml:2:1-7:12
+MERGED from [:capacitor-app-launcher] C:\Users\AndyDennis\Astrid-MediaDock-Android\node_modules\@capacitor\app-launcher\android\build\intermediates\merged_manifest\release\processReleaseManifest\AndroidManifest.xml:2:1-7:12
+MERGED from [:capacitor-file-transfer] C:\Users\AndyDennis\Astrid-MediaDock-Android\node_modules\@capacitor\file-transfer\android\build\intermediates\merged_manifest\release\processReleaseManifest\AndroidManifest.xml:2:1-7:12
+MERGED from [:capacitor-filesystem] C:\Users\AndyDennis\Astrid-MediaDock-Android\node_modules\@capacitor\filesystem\android\build\intermediates\merged_manifest\release\processReleaseManifest\AndroidManifest.xml:2:1-7:12
+MERGED from [:capacitor-android] C:\Users\AndyDennis\Astrid-MediaDock-Android\node_modules\@capacitor\android\capacitor\build\intermediates\merged_manifest\release\processReleaseManifest\AndroidManifest.xml:2:1-7:12
+MERGED from [:capacitor-cordova-android-plugins] C:\Users\AndyDennis\Astrid-MediaDock-Android\android\capacitor-cordova-android-plugins\build\intermediates\merged_manifest\release\processReleaseManifest\AndroidManifest.xml:2:1-11:12
+MERGED from [org.apache.cordova:framework:14.0.1] C:\Users\AndyDennis\.gradle\caches\8.14.3\transforms\c86c5dd57f98eb23c0fea72165f9d070\transformed\framework-14.0.1\AndroidManifest.xml:20:1-27:12
+MERGED from [androidx.core:core-splashscreen:1.2.0] C:\Users\AndyDennis\.gradle\caches\8.14.3\transforms\914d0aa97069321f18e15faa751543c1\transformed\core-splashscreen-1.2.0\AndroidManifest.xml:17:1-22:12
+MERGED from [androidx.appcompat:appcompat-resources:1.8.0] C:\Users\AndyDennis\.gradle\caches\8.14.3\transforms\651b0b28728e06ae0cec13e58a6b8495\transformed\appcompat-resources-1.8.0\AndroidManifest.xml:2:1-7:12
+MERGED from [androidx.appcompat:appcompat:1.8.0] C:\Users\AndyDennis\.gradle\caches\8.14.3\transforms\d5806078d25d574f0ddd281c6998c6bd\transformed\appcompat-1.8.0\AndroidManifest.xml:2:1-7:12
+MERGED from [androidx.fragment:fragment:1.8.9] C:\Users\AndyDennis\.gradle\caches\8.14.3\transforms\3da9b6694505c7934605120b2418ba94\transformed\fragment-1.8.9\AndroidManifest.xml:2:1-7:12
+MERGED from [io.ionic.libs:ionfilesystem-android:1.1.1] C:\Users\AndyDennis\.gradle\caches\8.14.3\transforms\eb07ab0b321ca30f660d4e3d4191440c\transformed\ionfilesystem-android-1.1.1\AndroidManifest.xml:2:1-7:12
+MERGED from [io.ionic.libs:ionfiletransfer-android:1.0.3] C:\Users\AndyDennis\.gradle\caches\8.14.3\transforms\2224251714f2677587c291aea1663191\transformed\ionfiletransfer-android-1.0.3\AndroidManifest.xml:2:1-10:12
+MERGED from [androidx.activity:activity-ktx:1.11.0] C:\Users\AndyDennis\.gradle\caches\8.14.3\transforms\07b886fab670a2cfd017faaa08c68899\transformed\activity-ktx-1.11.0\AndroidManifest.xml:2:1-7:12
+MERGED from [androidx.activity:activity:1.11.0] C:\Users\AndyDennis\.gradle\caches\8.14.3\transforms\93d56f597c5a36fc89ef2cb3e6db70a8\transformed\activity-1.11.0\AndroidManifest.xml:17:1-22:12
+MERGED from [androidx.coordinatorlayout:coordinatorlayout:1.3.0] C:\Users\AndyDennis\.gradle\caches\8.14.3\transforms\9795fb03ba65f9cf726a92dc0e0a8336\transformed\coordinatorlayout-1.3.0\AndroidManifest.xml:2:1-7:12
+MERGED from [androidx.drawerlayout:drawerlayout:1.0.0] C:\Users\AndyDennis\.gradle\caches\8.14.3\transforms\44815d7a8d5e4445df69b1b50ef21c8f\transformed\drawerlayout-1.0.0\AndroidManifest.xml:17:1-22:12
+MERGED from [androidx.emoji2:emoji2-views-helper:1.3.0] C:\Users\AndyDennis\.gradle\caches\8.14.3\transforms\19705d5ee8169e76c3c4ef723358b18f\transformed\emoji2-views-helper-1.3.0\AndroidManifest.xml:2:1-7:12
+MERGED from [androidx.emoji2:emoji2:1.3.0] C:\Users\AndyDennis\.gradle\caches\8.14.3\transforms\8e4a95a4e57128b39086918b55c994ee\transformed\emoji2-1.3.0\AndroidManifest.xml:17:1-35:12
+MERGED from [androidx.viewpager:viewpager:1.0.0] C:\Users\AndyDennis\.gradle\caches\8.14.3\transforms\b7170477dcc997bcc91db47effcc022c\transformed\viewpager-1.0.0\AndroidManifest.xml:17:1-22:12
+MERGED from [androidx.customview:customview:1.0.0] C:\Users\AndyDennis\.gradle\caches\8.14.3\transforms\255ccf2869fa7dee67a600fa38245892\transformed\customview-1.0.0\AndroidManifest.xml:17:1-22:12
+MERGED from [androidx.webkit:webkit:1.14.0] C:\Users\AndyDennis\.gradle\caches\8.14.3\transforms\5e9ef21e41a4dc54ddbd7309d17f4638\transformed\webkit-1.14.0\AndroidManifest.xml:2:1-7:12
+MERGED from [androidx.vectordrawable:vectordrawable-animated:1.1.0] C:\Users\AndyDennis\.gradle\caches\8.14.3\transforms\2e1514f4a47ec3a98e364ba108e84d44\transformed\vectordrawable-animated-1.1.0\AndroidManifest.xml:17:1-24:12
+MERGED from [androidx.vectordrawable:vectordrawable:1.1.0] C:\Users\AndyDennis\.gradle\caches\8.14.3\transforms\f4f27ef7fe4978f1e88e5961a476b61f\transformed\vectordrawable-1.1.0\AndroidManifest.xml:17:1-24:12
+MERGED from [androidx.core:core-ktx:1.17.0] C:\Users\AndyDennis\.gradle\caches\8.14.3\transforms\d043197fb58cfc2202b0f22d7042e798\transformed\core-ktx-1.17.0\AndroidManifest.xml:2:1-7:12
+MERGED from [androidx.loader:loader:1.0.0] C:\Users\AndyDennis\.gradle\caches\8.14.3\transforms\831a5b2d70eb5698dba916b57a5e1ea1\transformed\loader-1.0.0\AndroidManifest.xml:17:1-22:12
+MERGED from [androidx.core:core:1.17.0] C:\Users\AndyDennis\.gradle\caches\8.14.3\transforms\ebe433237ddacc9812ff543e7bc3b907\transformed\core-1.17.0\AndroidManifest.xml:17:1-30:12
+MERGED from [androidx.lifecycle:lifecycle-viewmodel-ktx:2.6.2] C:\Users\AndyDennis\.gradle\caches\8.14.3\transforms\014d7655261dc1e661216f065ca65539\transformed\lifecycle-viewmodel-ktx-2.6.2\AndroidManifest.xml:17:1-22:12
+MERGED from [androidx.lifecycle:lifecycle-runtime-ktx:2.6.2] C:\Users\AndyDennis\.gradle\caches\8.14.3\transforms\f7849ef7818fc4f1105f4b0732c7b8e5\transformed\lifecycle-runtime-ktx-2.6.2\AndroidManifest.xml:17:1-22:12
+MERGED from [androidx.lifecycle:lifecycle-livedata:2.6.2] C:\Users\AndyDennis\.gradle\caches\8.14.3\transforms\b50bfaf7ba862cab9f92a9a03119c330\transformed\lifecycle-livedata-2.6.2\AndroidManifest.xml:17:1-22:12
+MERGED from [androidx.lifecycle:lifecycle-viewmodel:2.6.2] C:\Users\AndyDennis\.gradle\caches\8.14.3\transforms\230c5a6d1b52170b1bb1f9d398980525\transformed\lifecycle-viewmodel-2.6.2\AndroidManifest.xml:17:1-22:12
+MERGED from [androidx.lifecycle:lifecycle-process:2.6.2] C:\Users\AndyDennis\.gradle\caches\8.14.3\transforms\81b2bd653ad258a590cdba09b199f0b2\transformed\lifecycle-process-2.6.2\AndroidManifest.xml:17:1-35:12
+MERGED from [androidx.lifecycle:lifecycle-livedata-core:2.6.2] C:\Users\AndyDennis\.gradle\caches\8.14.3\transforms\48a78ae989c262c0c1e05e71185f2645\transformed\lifecycle-livedata-core-2.6.2\AndroidManifest.xml:17:1-22:12
+MERGED from [androidx.lifecycle:lifecycle-runtime:2.6.2] C:\Users\AndyDennis\.gradle\caches\8.14.3\transforms\d2d49f734bf9aa00a7c06409aca4863d\transformed\lifecycle-runtime-2.6.2\AndroidManifest.xml:2:1-7:12
+MERGED from [androidx.lifecycle:lifecycle-viewmodel-savedstate:2.6.2] C:\Users\AndyDennis\.gradle\caches\8.14.3\transforms\c237fa591d2d337a80176f1d9352444e\transformed\lifecycle-viewmodel-savedstate-2.6.2\AndroidManifest.xml:17:1-22:12
+MERGED from [androidx.savedstate:savedstate-ktx:1.2.1] C:\Users\AndyDennis\.gradle\caches\8.14.3\transforms\18a3439a3d77367e062e9864a46fb333\transformed\savedstate-ktx-1.2.1\AndroidManifest.xml:17:1-22:12
+MERGED from [androidx.savedstate:savedstate:1.2.1] C:\Users\AndyDennis\.gradle\caches\8.14.3\transforms\c556df2a9e7474b5508fbf5af98f1e76\transformed\savedstate-1.2.1\AndroidManifest.xml:17:1-22:12
+MERGED from [androidx.cursoradapter:cursoradapter:1.0.0] C:\Users\AndyDennis\.gradle\caches\8.14.3\transforms\2e5d505d26ef36c6e104ded27ace8333\transformed\cursoradapter-1.0.0\AndroidManifest.xml:17:1-22:12
+MERGED from [androidx.profileinstaller:profileinstaller:1.4.0] C:\Users\AndyDennis\.gradle\caches\8.14.3\transforms\2bffc69b0a33e91a0380a1d2cabb7c02\transformed\profileinstaller-1.4.0\AndroidManifest.xml:17:1-55:12
+MERGED from [androidx.versionedparcelable:versionedparcelable:1.1.1] C:\Users\AndyDennis\.gradle\caches\8.14.3\transforms\8883a1c58705eae9e50d439082268d3c\transformed\versionedparcelable-1.1.1\AndroidManifest.xml:17:1-27:12
+MERGED from [androidx.startup:startup-runtime:1.1.1] C:\Users\AndyDennis\.gradle\caches\8.14.3\transforms\182d8f98a1070c817cc1c111db44ce44\transformed\startup-runtime-1.1.1\AndroidManifest.xml:17:1-33:12
+MERGED from [androidx.interpolator:interpolator:1.0.0] C:\Users\AndyDennis\.gradle\caches\8.14.3\transforms\d5f4d12729b0e25e8c165ac83a25946b\transformed\interpolator-1.0.0\AndroidManifest.xml:17:1-22:12
+MERGED from [androidx.tracing:tracing:1.2.0] C:\Users\AndyDennis\.gradle\caches\8.14.3\transforms\7ed73ed96b03ecc609ea98e001c0b0e7\transformed\tracing-1.2.0\AndroidManifest.xml:17:1-22:12
+MERGED from [androidx.arch.core:core-runtime:2.2.0] C:\Users\AndyDennis\.gradle\caches\8.14.3\transforms\0fbbb2d9aceeffc51dc3fbff2f4b48b0\transformed\core-runtime-2.2.0\AndroidManifest.xml:17:1-22:12
+MERGED from [androidx.annotation:annotation-experimental:1.4.1] C:\Users\AndyDennis\.gradle\caches\8.14.3\transforms\b2ada39fadba19f60580849711c36e9d\transformed\annotation-experimental-1.4.1\AndroidManifest.xml:2:1-7:12
+MERGED from [androidx.core:core-viewtree:1.0.0] C:\Users\AndyDennis\.gradle\caches\8.14.3\transforms\c5fd33b6a24d0e868fbdc4ffca92f0ea\transformed\core-viewtree-1.0.0\AndroidManifest.xml:2:1-7:12
+	package
+		INJECTED from C:\Users\AndyDennis\Astrid-MediaDock-Android\android\app\src\main\AndroidManifest.xml
+	android:versionName
+		INJECTED from C:\Users\AndyDennis\Astrid-MediaDock-Android\android\app\src\main\AndroidManifest.xml
+	android:versionCode
+		INJECTED from C:\Users\AndyDennis\Astrid-MediaDock-Android\android\app\src\main\AndroidManifest.xml
+	xmlns:android
+		ADDED from C:\Users\AndyDennis\Astrid-MediaDock-Android\android\app\src\main\AndroidManifest.xml:2:11-69
+application
+ADDED from C:\Users\AndyDennis\Astrid-MediaDock-Android\android\app\src\main\AndroidManifest.xml:4:5-62:19
+INJECTED from C:\Users\AndyDennis\Astrid-MediaDock-Android\android\app\src\main\AndroidManifest.xml:4:5-62:19
+MERGED from [:capacitor-cordova-android-plugins] C:\Users\AndyDennis\Astrid-MediaDock-Android\android\capacitor-cordova-android-plugins\build\intermediates\merged_manifest\release\processReleaseManifest\AndroidManifest.xml:8:5-9:19
+MERGED from [:capacitor-cordova-android-plugins] C:\Users\AndyDennis\Astrid-MediaDock-Android\android\capacitor-cordova-android-plugins\build\intermediates\merged_manifest\release\processReleaseManifest\AndroidManifest.xml:8:5-9:19
+MERGED from [io.ionic.libs:ionfiletransfer-android:1.0.3] C:\Users\AndyDennis\.gradle\caches\8.14.3\transforms\2224251714f2677587c291aea1663191\transformed\ionfiletransfer-android-1.0.3\AndroidManifest.xml:8:5-39
+MERGED from [io.ionic.libs:ionfiletransfer-android:1.0.3] C:\Users\AndyDennis\.gradle\caches\8.14.3\transforms\2224251714f2677587c291aea1663191\transformed\ionfiletransfer-android-1.0.3\AndroidManifest.xml:8:5-39
+MERGED from [androidx.emoji2:emoji2:1.3.0] C:\Users\AndyDennis\.gradle\caches\8.14.3\transforms\8e4a95a4e57128b39086918b55c994ee\transformed\emoji2-1.3.0\AndroidManifest.xml:23:5-33:19
+MERGED from [androidx.emoji2:emoji2:1.3.0] C:\Users\AndyDennis\.gradle\caches\8.14.3\transforms\8e4a95a4e57128b39086918b55c994ee\transformed\emoji2-1.3.0\AndroidManifest.xml:23:5-33:19
+MERGED from [androidx.core:core:1.17.0] C:\Users\AndyDennis\.gradle\caches\8.14.3\transforms\ebe433237ddacc9812ff543e7bc3b907\transformed\core-1.17.0\AndroidManifest.xml:28:5-89
+MERGED from [androidx.core:core:1.17.0] C:\Users\AndyDennis\.gradle\caches\8.14.3\transforms\ebe433237ddacc9812ff543e7bc3b907\transformed\core-1.17.0\AndroidManifest.xml:28:5-89
+MERGED from [androidx.lifecycle:lifecycle-process:2.6.2] C:\Users\AndyDennis\.gradle\caches\8.14.3\transforms\81b2bd653ad258a590cdba09b199f0b2\transformed\lifecycle-process-2.6.2\AndroidManifest.xml:23:5-33:19
+MERGED from [androidx.lifecycle:lifecycle-process:2.6.2] C:\Users\AndyDennis\.gradle\caches\8.14.3\transforms\81b2bd653ad258a590cdba09b199f0b2\transformed\lifecycle-process-2.6.2\AndroidManifest.xml:23:5-33:19
+MERGED from [androidx.profileinstaller:profileinstaller:1.4.0] C:\Users\AndyDennis\.gradle\caches\8.14.3\transforms\2bffc69b0a33e91a0380a1d2cabb7c02\transformed\profileinstaller-1.4.0\AndroidManifest.xml:23:5-53:19
+MERGED from [androidx.profileinstaller:profileinstaller:1.4.0] C:\Users\AndyDennis\.gradle\caches\8.14.3\transforms\2bffc69b0a33e91a0380a1d2cabb7c02\transformed\profileinstaller-1.4.0\AndroidManifest.xml:23:5-53:19
+MERGED from [androidx.versionedparcelable:versionedparcelable:1.1.1] C:\Users\AndyDennis\.gradle\caches\8.14.3\transforms\8883a1c58705eae9e50d439082268d3c\transformed\versionedparcelable-1.1.1\AndroidManifest.xml:24:5-25:19
+MERGED from [androidx.versionedparcelable:versionedparcelable:1.1.1] C:\Users\AndyDennis\.gradle\caches\8.14.3\transforms\8883a1c58705eae9e50d439082268d3c\transformed\versionedparcelable-1.1.1\AndroidManifest.xml:24:5-25:19
+MERGED from [androidx.startup:startup-runtime:1.1.1] C:\Users\AndyDennis\.gradle\caches\8.14.3\transforms\182d8f98a1070c817cc1c111db44ce44\transformed\startup-runtime-1.1.1\AndroidManifest.xml:25:5-31:19
+MERGED from [androidx.startup:startup-runtime:1.1.1] C:\Users\AndyDennis\.gradle\caches\8.14.3\transforms\182d8f98a1070c817cc1c111db44ce44\transformed\startup-runtime-1.1.1\AndroidManifest.xml:25:5-31:19
+	android:extractNativeLibs
+		INJECTED from C:\Users\AndyDennis\Astrid-MediaDock-Android\android\app\src\main\AndroidManifest.xml
+	android:appComponentFactory
+		ADDED from [androidx.core:core:1.17.0] C:\Users\AndyDennis\.gradle\caches\8.14.3\transforms\ebe433237ddacc9812ff543e7bc3b907\transformed\core-1.17.0\AndroidManifest.xml:28:18-86
+	android:supportsRtl
+		ADDED from C:\Users\AndyDennis\Astrid-MediaDock-Android\android\app\src\main\AndroidManifest.xml:9:9-35
+	android:label
+		ADDED from C:\Users\AndyDennis\Astrid-MediaDock-Android\android\app\src\main\AndroidManifest.xml:7:9-41
+	android:roundIcon
+		ADDED from C:\Users\AndyDennis\Astrid-MediaDock-Android\android\app\src\main\AndroidManifest.xml:8:9-54
+	android:icon
+		ADDED from C:\Users\AndyDennis\Astrid-MediaDock-Android\android\app\src\main\AndroidManifest.xml:6:9-43
+	android:allowBackup
+		ADDED from C:\Users\AndyDennis\Astrid-MediaDock-Android\android\app\src\main\AndroidManifest.xml:5:9-35
+	android:theme
+		ADDED from C:\Users\AndyDennis\Astrid-MediaDock-Android\android\app\src\main\AndroidManifest.xml:11:9-40
+	android:usesCleartextTraffic
+		ADDED from C:\Users\AndyDennis\Astrid-MediaDock-Android\android\app\src\main\AndroidManifest.xml:10:9-44
+activity#com.mediadock.app.MainActivity
+ADDED from C:\Users\AndyDennis\Astrid-MediaDock-Android\android\app\src\main\AndroidManifest.xml:13:9-39:20
+	android:label
+		ADDED from C:\Users\AndyDennis\Astrid-MediaDock-Android\android\app\src\main\AndroidManifest.xml:16:13-56
+	android:launchMode
+		ADDED from C:\Users\AndyDennis\Astrid-MediaDock-Android\android\app\src\main\AndroidManifest.xml:18:13-44
+	android:exported
+		ADDED from C:\Users\AndyDennis\Astrid-MediaDock-Android\android\app\src\main\AndroidManifest.xml:19:13-36
+	android:configChanges
+		ADDED from C:\Users\AndyDennis\Astrid-MediaDock-Android\android\app\src\main\AndroidManifest.xml:14:13-148
+	android:theme
+		ADDED from C:\Users\AndyDennis\Astrid-MediaDock-Android\android\app\src\main\AndroidManifest.xml:17:13-62
+	android:name
+		ADDED from C:\Users\AndyDennis\Astrid-MediaDock-Android\android\app\src\main\AndroidManifest.xml:15:13-41
+intent-filter#action:name:android.intent.action.MAIN+category:name:android.intent.category.LAUNCHER
+ADDED from C:\Users\AndyDennis\Astrid-MediaDock-Android\android\app\src\main\AndroidManifest.xml:21:13-24:29
+action#android.intent.action.MAIN
+ADDED from C:\Users\AndyDennis\Astrid-MediaDock-Android\android\app\src\main\AndroidManifest.xml:22:17-69
+	android:name
+		ADDED from C:\Users\AndyDennis\Astrid-MediaDock-Android\android\app\src\main\AndroidManifest.xml:22:25-66
+category#android.intent.category.LAUNCHER
+ADDED from C:\Users\AndyDennis\Astrid-MediaDock-Android\android\app\src\main\AndroidManifest.xml:23:17-77
+	android:name
+		ADDED from C:\Users\AndyDennis\Astrid-MediaDock-Android\android\app\src\main\AndroidManifest.xml:23:27-74
+intent-filter#action:name:android.intent.action.VIEW+category:name:android.intent.category.BROWSABLE+category:name:android.intent.category.DEFAULT+data:scheme:@string/custom_url_scheme
+ADDED from C:\Users\AndyDennis\Astrid-MediaDock-Android\android\app\src\main\AndroidManifest.xml:26:13-31:29
+action#android.intent.action.VIEW
+ADDED from C:\Users\AndyDennis\Astrid-MediaDock-Android\android\app\src\main\AndroidManifest.xml:27:17-69
+	android:name
+		ADDED from C:\Users\AndyDennis\Astrid-MediaDock-Android\android\app\src\main\AndroidManifest.xml:27:25-66
+category#android.intent.category.DEFAULT
+ADDED from C:\Users\AndyDennis\Astrid-MediaDock-Android\android\app\src\main\AndroidManifest.xml:28:17-76
+	android:name
+		ADDED from C:\Users\AndyDennis\Astrid-MediaDock-Android\android\app\src\main\AndroidManifest.xml:28:27-73
+category#android.intent.category.BROWSABLE
+ADDED from C:\Users\AndyDennis\Astrid-MediaDock-Android\android\app\src\main\AndroidManifest.xml:29:17-78
+	android:name
+		ADDED from C:\Users\AndyDennis\Astrid-MediaDock-Android\android\app\src\main\AndroidManifest.xml:29:27-75
+data
+ADDED from C:\Users\AndyDennis\Astrid-MediaDock-Android\android\app\src\main\AndroidManifest.xml:30:17-68
+	android:scheme
+		ADDED from C:\Users\AndyDennis\Astrid-MediaDock-Android\android\app\src\main\AndroidManifest.xml:30:23-65
+	android:mimeType
+		ADDED from C:\Users\AndyDennis\Astrid-MediaDock-Android\android\app\src\main\AndroidManifest.xml:36:23-52
+intent-filter#action:name:android.intent.action.SEND+category:name:android.intent.category.DEFAULT+data:mimeType:text/plain
+ADDED from C:\Users\AndyDennis\Astrid-MediaDock-Android\android\app\src\main\AndroidManifest.xml:33:13-37:29
+action#android.intent.action.SEND
+ADDED from C:\Users\AndyDennis\Astrid-MediaDock-Android\android\app\src\main\AndroidManifest.xml:34:17-69
+	android:name
+		ADDED from C:\Users\AndyDennis\Astrid-MediaDock-Android\android\app\src\main\AndroidManifest.xml:34:25-66
+service#com.mediadock.app.MediaDockBackgroundPlaybackService
+ADDED from C:\Users\AndyDennis\Astrid-MediaDock-Android\android\app\src\main\AndroidManifest.xml:41:9-45:44
+	android:exported
+		ADDED from C:\Users\AndyDennis\Astrid-MediaDock-Android\android\app\src\main\AndroidManifest.xml:43:13-37
+	android:stopWithTask
+		ADDED from C:\Users\AndyDennis\Astrid-MediaDock-Android\android\app\src\main\AndroidManifest.xml:45:13-41
+	android:foregroundServiceType
+		ADDED from C:\Users\AndyDennis\Astrid-MediaDock-Android\android\app\src\main\AndroidManifest.xml:44:13-58
+	android:name
+		ADDED from C:\Users\AndyDennis\Astrid-MediaDock-Android\android\app\src\main\AndroidManifest.xml:42:13-63
+service#com.mediadock.app.MediaDockTransferService
+ADDED from C:\Users\AndyDennis\Astrid-MediaDock-Android\android\app\src\main\AndroidManifest.xml:47:9-51:44
+	android:exported
+		ADDED from C:\Users\AndyDennis\Astrid-MediaDock-Android\android\app\src\main\AndroidManifest.xml:49:13-37
+	android:stopWithTask
+		ADDED from C:\Users\AndyDennis\Astrid-MediaDock-Android\android\app\src\main\AndroidManifest.xml:51:13-41
+	android:foregroundServiceType
+		ADDED from C:\Users\AndyDennis\Astrid-MediaDock-Android\android\app\src\main\AndroidManifest.xml:50:13-53
+	android:name
+		ADDED from C:\Users\AndyDennis\Astrid-MediaDock-Android\android\app\src\main\AndroidManifest.xml:48:13-53
+uses-permission#android.permission.INTERNET
+ADDED from C:\Users\AndyDennis\Astrid-MediaDock-Android\android\app\src\main\AndroidManifest.xml:66:5-67
+	android:name
+		ADDED from C:\Users\AndyDennis\Astrid-MediaDock-Android\android\app\src\main\AndroidManifest.xml:66:22-64
+uses-permission#android.permission.ACCESS_NETWORK_STATE
+ADDED from C:\Users\AndyDennis\Astrid-MediaDock-Android\android\app\src\main\AndroidManifest.xml:67:5-79
+	android:name
+		ADDED from C:\Users\AndyDennis\Astrid-MediaDock-Android\android\app\src\main\AndroidManifest.xml:67:22-76
+uses-permission#android.permission.ACCESS_WIFI_STATE
+ADDED from C:\Users\AndyDennis\Astrid-MediaDock-Android\android\app\src\main\AndroidManifest.xml:68:5-76
+	android:name
+		ADDED from C:\Users\AndyDennis\Astrid-MediaDock-Android\android\app\src\main\AndroidManifest.xml:68:22-73
+uses-permission#android.permission.MODIFY_AUDIO_SETTINGS
+ADDED from C:\Users\AndyDennis\Astrid-MediaDock-Android\android\app\src\main\AndroidManifest.xml:69:5-80
+	android:name
+		ADDED from C:\Users\AndyDennis\Astrid-MediaDock-Android\android\app\src\main\AndroidManifest.xml:69:22-77
+uses-permission#android.permission.WRITE_EXTERNAL_STORAGE
+ADDED from C:\Users\AndyDennis\Astrid-MediaDock-Android\android\app\src\main\AndroidManifest.xml:70:5-108
+	android:maxSdkVersion
+		ADDED from C:\Users\AndyDennis\Astrid-MediaDock-Android\android\app\src\main\AndroidManifest.xml:70:79-105
+	android:name
+		ADDED from C:\Users\AndyDennis\Astrid-MediaDock-Android\android\app\src\main\AndroidManifest.xml:70:22-78
+uses-permission#android.permission.READ_EXTERNAL_STORAGE
+ADDED from C:\Users\AndyDennis\Astrid-MediaDock-Android\android\app\src\main\AndroidManifest.xml:71:5-107
+	android:maxSdkVersion
+		ADDED from C:\Users\AndyDennis\Astrid-MediaDock-Android\android\app\src\main\AndroidManifest.xml:71:78-104
+	android:name
+		ADDED from C:\Users\AndyDennis\Astrid-MediaDock-Android\android\app\src\main\AndroidManifest.xml:71:22-77
+uses-permission#android.permission.READ_MEDIA_AUDIO
+ADDED from C:\Users\AndyDennis\Astrid-MediaDock-Android\android\app\src\main\AndroidManifest.xml:72:5-75
+	android:name
+		ADDED from C:\Users\AndyDennis\Astrid-MediaDock-Android\android\app\src\main\AndroidManifest.xml:72:22-72
+uses-permission#android.permission.READ_MEDIA_VIDEO
+ADDED from C:\Users\AndyDennis\Astrid-MediaDock-Android\android\app\src\main\AndroidManifest.xml:73:5-75
+	android:name
+		ADDED from C:\Users\AndyDennis\Astrid-MediaDock-Android\android\app\src\main\AndroidManifest.xml:73:22-72
+uses-permission#android.permission.READ_MEDIA_VISUAL_USER_SELECTED
+ADDED from C:\Users\AndyDennis\Astrid-MediaDock-Android\android\app\src\main\AndroidManifest.xml:74:5-90
+	android:name
+		ADDED from C:\Users\AndyDennis\Astrid-MediaDock-Android\android\app\src\main\AndroidManifest.xml:74:22-87
+uses-permission#android.permission.POST_NOTIFICATIONS
+ADDED from C:\Users\AndyDennis\Astrid-MediaDock-Android\android\app\src\main\AndroidManifest.xml:75:5-77
+	android:name
+		ADDED from C:\Users\AndyDennis\Astrid-MediaDock-Android\android\app\src\main\AndroidManifest.xml:75:22-74
+uses-permission#android.permission.FOREGROUND_SERVICE
+ADDED from C:\Users\AndyDennis\Astrid-MediaDock-Android\android\app\src\main\AndroidManifest.xml:76:5-77
+	android:name
+		ADDED from C:\Users\AndyDennis\Astrid-MediaDock-Android\android\app\src\main\AndroidManifest.xml:76:22-74
+uses-permission#android.permission.FOREGROUND_SERVICE_MEDIA_PLAYBACK
+ADDED from C:\Users\AndyDennis\Astrid-MediaDock-Android\android\app\src\main\AndroidManifest.xml:77:5-92
+	android:name
+		ADDED from C:\Users\AndyDennis\Astrid-MediaDock-Android\android\app\src\main\AndroidManifest.xml:77:22-89
+uses-permission#android.permission.FOREGROUND_SERVICE_DATA_SYNC
+ADDED from C:\Users\AndyDennis\Astrid-MediaDock-Android\android\app\src\main\AndroidManifest.xml:78:5-87
+	android:name
+		ADDED from C:\Users\AndyDennis\Astrid-MediaDock-Android\android\app\src\main\AndroidManifest.xml:78:22-84
+uses-permission#android.permission.CAMERA
+ADDED from C:\Users\AndyDennis\Astrid-MediaDock-Android\android\app\src\main\AndroidManifest.xml:79:5-65
+	android:name
+		ADDED from C:\Users\AndyDennis\Astrid-MediaDock-Android\android\app\src\main\AndroidManifest.xml:79:22-62
+uses-permission#android.permission.WAKE_LOCK
+ADDED from C:\Users\AndyDennis\Astrid-MediaDock-Android\android\app\src\main\AndroidManifest.xml:80:5-68
+	android:name
+		ADDED from C:\Users\AndyDennis\Astrid-MediaDock-Android\android\app\src\main\AndroidManifest.xml:80:22-65
+uses-permission#android.permission.REQUEST_INSTALL_PACKAGES
+ADDED from C:\Users\AndyDennis\Astrid-MediaDock-Android\android\app\src\main\AndroidManifest.xml:81:5-83
+	android:name
+		ADDED from C:\Users\AndyDennis\Astrid-MediaDock-Android\android\app\src\main\AndroidManifest.xml:81:22-80
+meta-data#android.support.FILE_PROVIDER_PATHS
+ADDED from C:\Users\AndyDennis\Astrid-MediaDock-Android\android\app\src\main\AndroidManifest.xml:58:13-60:64
+	android:resource
+		ADDED from C:\Users\AndyDennis\Astrid-MediaDock-Android\android\app\src\main\AndroidManifest.xml:60:17-51
+	android:name
+		ADDED from C:\Users\AndyDennis\Astrid-MediaDock-Android\android\app\src\main\AndroidManifest.xml:59:17-67
+uses-sdk
+INJECTED from C:\Users\AndyDennis\Astrid-MediaDock-Android\android\app\src\main\AndroidManifest.xml reason: use-sdk injection requested
+INJECTED from C:\Users\AndyDennis\Astrid-MediaDock-Android\android\app\src\main\AndroidManifest.xml
+INJECTED from C:\Users\AndyDennis\Astrid-MediaDock-Android\android\app\src\main\AndroidManifest.xml
+MERGED from [:capacitor-app] C:\Users\AndyDennis\Astrid-MediaDock-Android\node_modules\@capacitor\app\android\build\intermediates\merged_manifest\release\processReleaseManifest\AndroidManifest.xml:5:5-44
+MERGED from [:capacitor-app] C:\Users\AndyDennis\Astrid-MediaDock-Android\node_modules\@capacitor\app\android\build\intermediates\merged_manifest\release\processReleaseManifest\AndroidManifest.xml:5:5-44
+MERGED from [:capacitor-app-launcher] C:\Users\AndyDennis\Astrid-MediaDock-Android\node_modules\@capacitor\app-launcher\android\build\intermediates\merged_manifest\release\processReleaseManifest\AndroidManifest.xml:5:5-44
+MERGED from [:capacitor-app-launcher] C:\Users\AndyDennis\Astrid-MediaDock-Android\node_modules\@capacitor\app-launcher\android\build\intermediates\merged_manifest\release\processReleaseManifest\AndroidManifest.xml:5:5-44
+MERGED from [:capacitor-file-transfer] C:\Users\AndyDennis\Astrid-MediaDock-Android\node_modules\@capacitor\file-transfer\android\build\intermediates\merged_manifest\release\processReleaseManifest\AndroidManifest.xml:5:5-44
+MERGED from [:capacitor-file-transfer] C:\Users\AndyDennis\Astrid-MediaDock-Android\node_modules\@capacitor\file-transfer\android\build\intermediates\merged_manifest\release\processReleaseManifest\AndroidManifest.xml:5:5-44
+MERGED from [:capacitor-filesystem] C:\Users\AndyDennis\Astrid-MediaDock-Android\node_modules\@capacitor\filesystem\android\build\intermediates\merged_manifest\release\processReleaseManifest\AndroidManifest.xml:5:5-44
+MERGED from [:capacitor-filesystem] C:\Users\AndyDennis\Astrid-MediaDock-Android\node_modules\@capacitor\filesystem\android\build\intermediates\merged_manifest\release\processReleaseManifest\AndroidManifest.xml:5:5-44
+MERGED from [:capacitor-android] C:\Users\AndyDennis\Astrid-MediaDock-Android\node_modules\@capacitor\android\capacitor\build\intermediates\merged_manifest\release\processReleaseManifest\AndroidManifest.xml:5:5-44
+MERGED from [:capacitor-android] C:\Users\AndyDennis\Astrid-MediaDock-Android\node_modules\@capacitor\android\capacitor\build\intermediates\merged_manifest\release\processReleaseManifest\AndroidManifest.xml:5:5-44
+MERGED from [:capacitor-cordova-android-plugins] C:\Users\AndyDennis\Astrid-MediaDock-Android\android\capacitor-cordova-android-plugins\build\intermediates\merged_manifest\release\processReleaseManifest\AndroidManifest.xml:6:5-44
+MERGED from [:capacitor-cordova-android-plugins] C:\Users\AndyDennis\Astrid-MediaDock-Android\android\capacitor-cordova-android-plugins\build\intermediates\merged_manifest\release\processReleaseManifest\AndroidManifest.xml:6:5-44
+MERGED from [org.apache.cordova:framework:14.0.1] C:\Users\AndyDennis\.gradle\caches\8.14.3\transforms\c86c5dd57f98eb23c0fea72165f9d070\transformed\framework-14.0.1\AndroidManifest.xml:25:5-44
+MERGED from [org.apache.cordova:framework:14.0.1] C:\Users\AndyDennis\.gradle\caches\8.14.3\transforms\c86c5dd57f98eb23c0fea72165f9d070\transformed\framework-14.0.1\AndroidManifest.xml:25:5-44
+MERGED from [androidx.core:core-splashscreen:1.2.0] C:\Users\AndyDennis\.gradle\caches\8.14.3\transforms\914d0aa97069321f18e15faa751543c1\transformed\core-splashscreen-1.2.0\AndroidManifest.xml:20:5-44
+MERGED from [androidx.core:core-splashscreen:1.2.0] C:\Users\AndyDennis\.gradle\caches\8.14.3\transforms\914d0aa97069321f18e15faa751543c1\transformed\core-splashscreen-1.2.0\AndroidManifest.xml:20:5-44
+MERGED from [androidx.appcompat:appcompat-resources:1.8.0] C:\Users\AndyDennis\.gradle\caches\8.14.3\transforms\651b0b28728e06ae0cec13e58a6b8495\transformed\appcompat-resources-1.8.0\AndroidManifest.xml:5:5-44
+MERGED from [androidx.appcompat:appcompat-resources:1.8.0] C:\Users\AndyDennis\.gradle\caches\8.14.3\transforms\651b0b28728e06ae0cec13e58a6b8495\transformed\appcompat-resources-1.8.0\AndroidManifest.xml:5:5-44
+MERGED from [androidx.appcompat:appcompat:1.8.0] C:\Users\AndyDennis\.gradle\caches\8.14.3\transforms\d5806078d25d574f0ddd281c6998c6bd\transformed\appcompat-1.8.0\AndroidManifest.xml:5:5-44
+MERGED from [androidx.appcompat:appcompat:1.8.0] C:\Users\AndyDennis\.gradle\caches\8.14.3\transforms\d5806078d25d574f0ddd281c6998c6bd\transformed\appcompat-1.8.0\AndroidManifest.xml:5:5-44
+MERGED from [androidx.fragment:fragment:1.8.9] C:\Users\AndyDennis\.gradle\caches\8.14.3\transforms\3da9b6694505c7934605120b2418ba94\transformed\fragment-1.8.9\AndroidManifest.xml:5:5-44
+MERGED from [androidx.fragment:fragment:1.8.9] C:\Users\AndyDennis\.gradle\caches\8.14.3\transforms\3da9b6694505c7934605120b2418ba94\transformed\fragment-1.8.9\AndroidManifest.xml:5:5-44
+MERGED from [io.ionic.libs:ionfilesystem-android:1.1.1] C:\Users\AndyDennis\.gradle\caches\8.14.3\transforms\eb07ab0b321ca30f660d4e3d4191440c\transformed\ionfilesystem-android-1.1.1\AndroidManifest.xml:5:5-44
+MERGED from [io.ionic.libs:ionfilesystem-android:1.1.1] C:\Users\AndyDennis\.gradle\caches\8.14.3\transforms\eb07ab0b321ca30f660d4e3d4191440c\transformed\ionfilesystem-android-1.1.1\AndroidManifest.xml:5:5-44
+MERGED from [io.ionic.libs:ionfiletransfer-android:1.0.3] C:\Users\AndyDennis\.gradle\caches\8.14.3\transforms\2224251714f2677587c291aea1663191\transformed\ionfiletransfer-android-1.0.3\AndroidManifest.xml:6:5-44
+MERGED from [io.ionic.libs:ionfiletransfer-android:1.0.3] C:\Users\AndyDennis\.gradle\caches\8.14.3\transforms\2224251714f2677587c291aea1663191\transformed\ionfiletransfer-android-1.0.3\AndroidManifest.xml:6:5-44
+MERGED from [androidx.activity:activity-ktx:1.11.0] C:\Users\AndyDennis\.gradle\caches\8.14.3\transforms\07b886fab670a2cfd017faaa08c68899\transformed\activity-ktx-1.11.0\AndroidManifest.xml:5:5-44
+MERGED from [androidx.activity:activity-ktx:1.11.0] C:\Users\AndyDennis\.gradle\caches\8.14.3\transforms\07b886fab670a2cfd017faaa08c68899\transformed\activity-ktx-1.11.0\AndroidManifest.xml:5:5-44
+MERGED from [androidx.activity:activity:1.11.0] C:\Users\AndyDennis\.gradle\caches\8.14.3\transforms\93d56f597c5a36fc89ef2cb3e6db70a8\transformed\activity-1.11.0\AndroidManifest.xml:20:5-44
+MERGED from [androidx.activity:activity:1.11.0] C:\Users\AndyDennis\.gradle\caches\8.14.3\transforms\93d56f597c5a36fc89ef2cb3e6db70a8\transformed\activity-1.11.0\AndroidManifest.xml:20:5-44
+MERGED from [androidx.coordinatorlayout:coordinatorlayout:1.3.0] C:\Users\AndyDennis\.gradle\caches\8.14.3\transforms\9795fb03ba65f9cf726a92dc0e0a8336\transformed\coordinatorlayout-1.3.0\AndroidManifest.xml:5:5-44
+MERGED from [androidx.coordinatorlayout:coordinatorlayout:1.3.0] C:\Users\AndyDennis\.gradle\caches\8.14.3\transforms\9795fb03ba65f9cf726a92dc0e0a8336\transformed\coordinatorlayout-1.3.0\AndroidManifest.xml:5:5-44
+MERGED from [androidx.drawerlayout:drawerlayout:1.0.0] C:\Users\AndyDennis\.gradle\caches\8.14.3\transforms\44815d7a8d5e4445df69b1b50ef21c8f\transformed\drawerlayout-1.0.0\AndroidManifest.xml:20:5-44
+MERGED from [androidx.drawerlayout:drawerlayout:1.0.0] C:\Users\AndyDennis\.gradle\caches\8.14.3\transforms\44815d7a8d5e4445df69b1b50ef21c8f\transformed\drawerlayout-1.0.0\AndroidManifest.xml:20:5-44
+MERGED from [androidx.emoji2:emoji2-views-helper:1.3.0] C:\Users\AndyDennis\.gradle\caches\8.14.3\transforms\19705d5ee8169e76c3c4ef723358b18f\transformed\emoji2-views-helper-1.3.0\AndroidManifest.xml:5:5-44
+MERGED from [androidx.emoji2:emoji2-views-helper:1.3.0] C:\Users\AndyDennis\.gradle\caches\8.14.3\transforms\19705d5ee8169e76c3c4ef723358b18f\transformed\emoji2-views-helper-1.3.0\AndroidManifest.xml:5:5-44
+MERGED from [androidx.emoji2:emoji2:1.3.0] C:\Users\AndyDennis\.gradle\caches\8.14.3\transforms\8e4a95a4e57128b39086918b55c994ee\transformed\emoji2-1.3.0\AndroidManifest.xml:21:5-44
+MERGED from [androidx.emoji2:emoji2:1.3.0] C:\Users\AndyDennis\.gradle\caches\8.14.3\transforms\8e4a95a4e57128b39086918b55c994ee\transformed\emoji2-1.3.0\AndroidManifest.xml:21:5-44
+MERGED from [androidx.viewpager:viewpager:1.0.0] C:\Users\AndyDennis\.gradle\caches\8.14.3\transforms\b7170477dcc997bcc91db47effcc022c\transformed\viewpager-1.0.0\AndroidManifest.xml:20:5-44
+MERGED from [androidx.viewpager:viewpager:1.0.0] C:\Users\AndyDennis\.gradle\caches\8.14.3\transforms\b7170477dcc997bcc91db47effcc022c\transformed\viewpager-1.0.0\AndroidManifest.xml:20:5-44
+MERGED from [androidx.customview:customview:1.0.0] C:\Users\AndyDennis\.gradle\caches\8.14.3\transforms\255ccf2869fa7dee67a600fa38245892\transformed\customview-1.0.0\AndroidManifest.xml:20:5-44
+MERGED from [androidx.customview:customview:1.0.0] C:\Users\AndyDennis\.gradle\caches\8.14.3\transforms\255ccf2869fa7dee67a600fa38245892\transformed\customview-1.0.0\AndroidManifest.xml:20:5-44
+MERGED from [androidx.webkit:webkit:1.14.0] C:\Users\AndyDennis\.gradle\caches\8.14.3\transforms\5e9ef21e41a4dc54ddbd7309d17f4638\transformed\webkit-1.14.0\AndroidManifest.xml:5:5-44
+MERGED from [androidx.webkit:webkit:1.14.0] C:\Users\AndyDennis\.gradle\caches\8.14.3\transforms\5e9ef21e41a4dc54ddbd7309d17f4638\transformed\webkit-1.14.0\AndroidManifest.xml:5:5-44
+MERGED from [androidx.vectordrawable:vectordrawable-animated:1.1.0] C:\Users\AndyDennis\.gradle\caches\8.14.3\transforms\2e1514f4a47ec3a98e364ba108e84d44\transformed\vectordrawable-animated-1.1.0\AndroidManifest.xml:20:5-22:41
+MERGED from [androidx.vectordrawable:vectordrawable-animated:1.1.0] C:\Users\AndyDennis\.gradle\caches\8.14.3\transforms\2e1514f4a47ec3a98e364ba108e84d44\transformed\vectordrawable-animated-1.1.0\AndroidManifest.xml:20:5-22:41
+MERGED from [androidx.vectordrawable:vectordrawable:1.1.0] C:\Users\AndyDennis\.gradle\caches\8.14.3\transforms\f4f27ef7fe4978f1e88e5961a476b61f\transformed\vectordrawable-1.1.0\AndroidManifest.xml:20:5-22:41
+MERGED from [androidx.vectordrawable:vectordrawable:1.1.0] C:\Users\AndyDennis\.gradle\caches\8.14.3\transforms\f4f27ef7fe4978f1e88e5961a476b61f\transformed\vectordrawable-1.1.0\AndroidManifest.xml:20:5-22:41
+MERGED from [androidx.core:core-ktx:1.17.0] C:\Users\AndyDennis\.gradle\caches\8.14.3\transforms\d043197fb58cfc2202b0f22d7042e798\transformed\core-ktx-1.17.0\AndroidManifest.xml:5:5-44
+MERGED from [androidx.core:core-ktx:1.17.0] C:\Users\AndyDennis\.gradle\caches\8.14.3\transforms\d043197fb58cfc2202b0f22d7042e798\transformed\core-ktx-1.17.0\AndroidManifest.xml:5:5-44
+MERGED from [androidx.loader:loader:1.0.0] C:\Users\AndyDennis\.gradle\caches\8.14.3\transforms\831a5b2d70eb5698dba916b57a5e1ea1\transformed\loader-1.0.0\AndroidManifest.xml:20:5-44
+MERGED from [androidx.loader:loader:1.0.0] C:\Users\AndyDennis\.gradle\caches\8.14.3\transforms\831a5b2d70eb5698dba916b57a5e1ea1\transformed\loader-1.0.0\AndroidManifest.xml:20:5-44
+MERGED from [androidx.core:core:1.17.0] C:\Users\AndyDennis\.gradle\caches\8.14.3\transforms\ebe433237ddacc9812ff543e7bc3b907\transformed\core-1.17.0\AndroidManifest.xml:20:5-44
+MERGED from [androidx.core:core:1.17.0] C:\Users\AndyDennis\.gradle\caches\8.14.3\transforms\ebe433237ddacc9812ff543e7bc3b907\transformed\core-1.17.0\AndroidManifest.xml:20:5-44
+MERGED from [androidx.lifecycle:lifecycle-viewmodel-ktx:2.6.2] C:\Users\AndyDennis\.gradle\caches\8.14.3\transforms\014d7655261dc1e661216f065ca65539\transformed\lifecycle-viewmodel-ktx-2.6.2\AndroidManifest.xml:20:5-44
+MERGED from [androidx.lifecycle:lifecycle-viewmodel-ktx:2.6.2] C:\Users\AndyDennis\.gradle\caches\8.14.3\transforms\014d7655261dc1e661216f065ca65539\transformed\lifecycle-viewmodel-ktx-2.6.2\AndroidManifest.xml:20:5-44
+MERGED from [androidx.lifecycle:lifecycle-runtime-ktx:2.6.2] C:\Users\AndyDennis\.gradle\caches\8.14.3\transforms\f7849ef7818fc4f1105f4b0732c7b8e5\transformed\lifecycle-runtime-ktx-2.6.2\AndroidManifest.xml:20:5-44
+MERGED from [androidx.lifecycle:lifecycle-runtime-ktx:2.6.2] C:\Users\AndyDennis\.gradle\caches\8.14.3\transforms\f7849ef7818fc4f1105f4b0732c7b8e5\transformed\lifecycle-runtime-ktx-2.6.2\AndroidManifest.xml:20:5-44
+MERGED from [androidx.lifecycle:lifecycle-livedata:2.6.2] C:\Users\AndyDennis\.gradle\caches\8.14.3\transforms\b50bfaf7ba862cab9f92a9a03119c330\transformed\lifecycle-livedata-2.6.2\AndroidManifest.xml:20:5-44
+MERGED from [androidx.lifecycle:lifecycle-livedata:2.6.2] C:\Users\AndyDennis\.gradle\caches\8.14.3\transforms\b50bfaf7ba862cab9f92a9a03119c330\transformed\lifecycle-livedata-2.6.2\AndroidManifest.xml:20:5-44
+MERGED from [androidx.lifecycle:lifecycle-viewmodel:2.6.2] C:\Users\AndyDennis\.gradle\caches\8.14.3\transforms\230c5a6d1b52170b1bb1f9d398980525\transformed\lifecycle-viewmodel-2.6.2\AndroidManifest.xml:20:5-44
+MERGED from [androidx.lifecycle:lifecycle-viewmodel:2.6.2] C:\Users\AndyDennis\.gradle\caches\8.14.3\transforms\230c5a6d1b52170b1bb1f9d398980525\transformed\lifecycle-viewmodel-2.6.2\AndroidManifest.xml:20:5-44
+MERGED from [androidx.lifecycle:lifecycle-process:2.6.2] C:\Users\AndyDennis\.gradle\caches\8.14.3\transforms\81b2bd653ad258a590cdba09b199f0b2\transformed\lifecycle-process-2.6.2\AndroidManifest.xml:21:5-44
+MERGED from [androidx.lifecycle:lifecycle-process:2.6.2] C:\Users\AndyDennis\.gradle\caches\8.14.3\transforms\81b2bd653ad258a590cdba09b199f0b2\transformed\lifecycle-process-2.6.2\AndroidManifest.xml:21:5-44
+MERGED from [androidx.lifecycle:lifecycle-livedata-core:2.6.2] C:\Users\AndyDennis\.gradle\caches\8.14.3\transforms\48a78ae989c262c0c1e05e71185f2645\transformed\lifecycle-livedata-core-2.6.2\AndroidManifest.xml:20:5-44
+MERGED from [androidx.lifecycle:lifecycle-livedata-core:2.6.2] C:\Users\AndyDennis\.gradle\caches\8.14.3\transforms\48a78ae989c262c0c1e05e71185f2645\transformed\lifecycle-livedata-core-2.6.2\AndroidManifest.xml:20:5-44
+MERGED from [androidx.lifecycle:lifecycle-runtime:2.6.2] C:\Users\AndyDennis\.gradle\caches\8.14.3\transforms\d2d49f734bf9aa00a7c06409aca4863d\transformed\lifecycle-runtime-2.6.2\AndroidManifest.xml:5:5-44
+MERGED from [androidx.lifecycle:lifecycle-runtime:2.6.2] C:\Users\AndyDennis\.gradle\caches\8.14.3\transforms\d2d49f734bf9aa00a7c06409aca4863d\transformed\lifecycle-runtime-2.6.2\AndroidManifest.xml:5:5-44
+MERGED from [androidx.lifecycle:lifecycle-viewmodel-savedstate:2.6.2] C:\Users\AndyDennis\.gradle\caches\8.14.3\transforms\c237fa591d2d337a80176f1d9352444e\transformed\lifecycle-viewmodel-savedstate-2.6.2\AndroidManifest.xml:20:5-44
+MERGED from [androidx.lifecycle:lifecycle-viewmodel-savedstate:2.6.2] C:\Users\AndyDennis\.gradle\caches\8.14.3\transforms\c237fa591d2d337a80176f1d9352444e\transformed\lifecycle-viewmodel-savedstate-2.6.2\AndroidManifest.xml:20:5-44
+MERGED from [androidx.savedstate:savedstate-ktx:1.2.1] C:\Users\AndyDennis\.gradle\caches\8.14.3\transforms\18a3439a3d77367e062e9864a46fb333\transformed\savedstate-ktx-1.2.1\AndroidManifest.xml:20:5-44
+MERGED from [androidx.savedstate:savedstate-ktx:1.2.1] C:\Users\AndyDennis\.gradle\caches\8.14.3\transforms\18a3439a3d77367e062e9864a46fb333\transformed\savedstate-ktx-1.2.1\AndroidManifest.xml:20:5-44
+MERGED from [androidx.savedstate:savedstate:1.2.1] C:\Users\AndyDennis\.gradle\caches\8.14.3\transforms\c556df2a9e7474b5508fbf5af98f1e76\transformed\savedstate-1.2.1\AndroidManifest.xml:20:5-44
+MERGED from [androidx.savedstate:savedstate:1.2.1] C:\Users\AndyDennis\.gradle\caches\8.14.3\transforms\c556df2a9e7474b5508fbf5af98f1e76\transformed\savedstate-1.2.1\AndroidManifest.xml:20:5-44
+MERGED from [androidx.cursoradapter:cursoradapter:1.0.0] C:\Users\AndyDennis\.gradle\caches\8.14.3\transforms\2e5d505d26ef36c6e104ded27ace8333\transformed\cursoradapter-1.0.0\AndroidManifest.xml:20:5-44
+MERGED from [androidx.cursoradapter:cursoradapter:1.0.0] C:\Users\AndyDennis\.gradle\caches\8.14.3\transforms\2e5d505d26ef36c6e104ded27ace8333\transformed\cursoradapter-1.0.0\AndroidManifest.xml:20:5-44
+MERGED from [androidx.profileinstaller:profileinstaller:1.4.0] C:\Users\AndyDennis\.gradle\caches\8.14.3\transforms\2bffc69b0a33e91a0380a1d2cabb7c02\transformed\profileinstaller-1.4.0\AndroidManifest.xml:21:5-44
+MERGED from [androidx.profileinstaller:profileinstaller:1.4.0] C:\Users\AndyDennis\.gradle\caches\8.14.3\transforms\2bffc69b0a33e91a0380a1d2cabb7c02\transformed\profileinstaller-1.4.0\AndroidManifest.xml:21:5-44
+MERGED from [androidx.versionedparcelable:versionedparcelable:1.1.1] C:\Users\AndyDennis\.gradle\caches\8.14.3\transforms\8883a1c58705eae9e50d439082268d3c\transformed\versionedparcelable-1.1.1\AndroidManifest.xml:20:5-22:41
+MERGED from [androidx.versionedparcelable:versionedparcelable:1.1.1] C:\Users\AndyDennis\.gradle\caches\8.14.3\transforms\8883a1c58705eae9e50d439082268d3c\transformed\versionedparcelable-1.1.1\AndroidManifest.xml:20:5-22:41
+MERGED from [androidx.startup:startup-runtime:1.1.1] C:\Users\AndyDennis\.gradle\caches\8.14.3\transforms\182d8f98a1070c817cc1c111db44ce44\transformed\startup-runtime-1.1.1\AndroidManifest.xml:21:5-23:41
+MERGED from [androidx.startup:startup-runtime:1.1.1] C:\Users\AndyDennis\.gradle\caches\8.14.3\transforms\182d8f98a1070c817cc1c111db44ce44\transformed\startup-runtime-1.1.1\AndroidManifest.xml:21:5-23:41
+MERGED from [androidx.interpolator:interpolator:1.0.0] C:\Users\AndyDennis\.gradle\caches\8.14.3\transforms\d5f4d12729b0e25e8c165ac83a25946b\transformed\interpolator-1.0.0\AndroidManifest.xml:20:5-44
+MERGED from [androidx.interpolator:interpolator:1.0.0] C:\Users\AndyDennis\.gradle\caches\8.14.3\transforms\d5f4d12729b0e25e8c165ac83a25946b\transformed\interpolator-1.0.0\AndroidManifest.xml:20:5-44
+MERGED from [androidx.tracing:tracing:1.2.0] C:\Users\AndyDennis\.gradle\caches\8.14.3\transforms\7ed73ed96b03ecc609ea98e001c0b0e7\transformed\tracing-1.2.0\AndroidManifest.xml:20:5-44
+MERGED from [androidx.tracing:tracing:1.2.0] C:\Users\AndyDennis\.gradle\caches\8.14.3\transforms\7ed73ed96b03ecc609ea98e001c0b0e7\transformed\tracing-1.2.0\AndroidManifest.xml:20:5-44
+MERGED from [androidx.arch.core:core-runtime:2.2.0] C:\Users\AndyDennis\.gradle\caches\8.14.3\transforms\0fbbb2d9aceeffc51dc3fbff2f4b48b0\transformed\core-runtime-2.2.0\AndroidManifest.xml:20:5-44
+MERGED from [androidx.arch.core:core-runtime:2.2.0] C:\Users\AndyDennis\.gradle\caches\8.14.3\transforms\0fbbb2d9aceeffc51dc3fbff2f4b48b0\transformed\core-runtime-2.2.0\AndroidManifest.xml:20:5-44
+MERGED from [androidx.annotation:annotation-experimental:1.4.1] C:\Users\AndyDennis\.gradle\caches\8.14.3\transforms\b2ada39fadba19f60580849711c36e9d\transformed\annotation-experimental-1.4.1\AndroidManifest.xml:5:5-44
+MERGED from [androidx.annotation:annotation-experimental:1.4.1] C:\Users\AndyDennis\.gradle\caches\8.14.3\transforms\b2ada39fadba19f60580849711c36e9d\transformed\annotation-experimental-1.4.1\AndroidManifest.xml:5:5-44
+MERGED from [androidx.core:core-viewtree:1.0.0] C:\Users\AndyDennis\.gradle\caches\8.14.3\transforms\c5fd33b6a24d0e868fbdc4ffca92f0ea\transformed\core-viewtree-1.0.0\AndroidManifest.xml:5:5-44
+MERGED from [androidx.core:core-viewtree:1.0.0] C:\Users\AndyDennis\.gradle\caches\8.14.3\transforms\c5fd33b6a24d0e868fbdc4ffca92f0ea\transformed\core-viewtree-1.0.0\AndroidManifest.xml:5:5-44
+	android:targetSdkVersion
+		INJECTED from C:\Users\AndyDennis\Astrid-MediaDock-Android\android\app\src\main\AndroidManifest.xml
+	android:minSdkVersion
+		INJECTED from C:\Users\AndyDennis\Astrid-MediaDock-Android\android\app\src\main\AndroidManifest.xml
+provider#androidx.startup.InitializationProvider
+ADDED from [androidx.emoji2:emoji2:1.3.0] C:\Users\AndyDennis\.gradle\caches\8.14.3\transforms\8e4a95a4e57128b39086918b55c994ee\transformed\emoji2-1.3.0\AndroidManifest.xml:24:9-32:20
+MERGED from [androidx.lifecycle:lifecycle-process:2.6.2] C:\Users\AndyDennis\.gradle\caches\8.14.3\transforms\81b2bd653ad258a590cdba09b199f0b2\transformed\lifecycle-process-2.6.2\AndroidManifest.xml:24:9-32:20
+MERGED from [androidx.lifecycle:lifecycle-process:2.6.2] C:\Users\AndyDennis\.gradle\caches\8.14.3\transforms\81b2bd653ad258a590cdba09b199f0b2\transformed\lifecycle-process-2.6.2\AndroidManifest.xml:24:9-32:20
+MERGED from [androidx.profileinstaller:profileinstaller:1.4.0] C:\Users\AndyDennis\.gradle\caches\8.14.3\transforms\2bffc69b0a33e91a0380a1d2cabb7c02\transformed\profileinstaller-1.4.0\AndroidManifest.xml:24:9-32:20
+MERGED from [androidx.profileinstaller:profileinstaller:1.4.0] C:\Users\AndyDennis\.gradle\caches\8.14.3\transforms\2bffc69b0a33e91a0380a1d2cabb7c02\transformed\profileinstaller-1.4.0\AndroidManifest.xml:24:9-32:20
+MERGED from [androidx.startup:startup-runtime:1.1.1] C:\Users\AndyDennis\.gradle\caches\8.14.3\transforms\182d8f98a1070c817cc1c111db44ce44\transformed\startup-runtime-1.1.1\AndroidManifest.xml:26:9-30:34
+MERGED from [androidx.startup:startup-runtime:1.1.1] C:\Users\AndyDennis\.gradle\caches\8.14.3\transforms\182d8f98a1070c817cc1c111db44ce44\transformed\startup-runtime-1.1.1\AndroidManifest.xml:26:9-30:34
+	tools:node
+		ADDED from [androidx.emoji2:emoji2:1.3.0] C:\Users\AndyDennis\.gradle\caches\8.14.3\transforms\8e4a95a4e57128b39086918b55c994ee\transformed\emoji2-1.3.0\AndroidManifest.xml:28:13-31
+	android:authorities
+		ADDED from [androidx.emoji2:emoji2:1.3.0] C:\Users\AndyDennis\.gradle\caches\8.14.3\transforms\8e4a95a4e57128b39086918b55c994ee\transformed\emoji2-1.3.0\AndroidManifest.xml:26:13-68
+	android:exported
+		ADDED from [androidx.emoji2:emoji2:1.3.0] C:\Users\AndyDennis\.gradle\caches\8.14.3\transforms\8e4a95a4e57128b39086918b55c994ee\transformed\emoji2-1.3.0\AndroidManifest.xml:27:13-37
+	android:name
+		ADDED from [androidx.emoji2:emoji2:1.3.0] C:\Users\AndyDennis\.gradle\caches\8.14.3\transforms\8e4a95a4e57128b39086918b55c994ee\transformed\emoji2-1.3.0\AndroidManifest.xml:25:13-67
+meta-data#androidx.emoji2.text.EmojiCompatInitializer
+ADDED from [androidx.emoji2:emoji2:1.3.0] C:\Users\AndyDennis\.gradle\caches\8.14.3\transforms\8e4a95a4e57128b39086918b55c994ee\transformed\emoji2-1.3.0\AndroidManifest.xml:29:13-31:52
+	android:value
+		ADDED from [androidx.emoji2:emoji2:1.3.0] C:\Users\AndyDennis\.gradle\caches\8.14.3\transforms\8e4a95a4e57128b39086918b55c994ee\transformed\emoji2-1.3.0\AndroidManifest.xml:31:17-49
+	android:name
+		ADDED from [androidx.emoji2:emoji2:1.3.0] C:\Users\AndyDennis\.gradle\caches\8.14.3\transforms\8e4a95a4e57128b39086918b55c994ee\transformed\emoji2-1.3.0\AndroidManifest.xml:30:17-75
+permission#${applicationId}.DYNAMIC_RECEIVER_NOT_EXPORTED_PERMISSION
+ADDED from [androidx.core:core:1.17.0] C:\Users\AndyDennis\.gradle\caches\8.14.3\transforms\ebe433237ddacc9812ff543e7bc3b907\transformed\core-1.17.0\AndroidManifest.xml:22:5-24:47
+	android:protectionLevel
+		ADDED from [androidx.core:core:1.17.0] C:\Users\AndyDennis\.gradle\caches\8.14.3\transforms\ebe433237ddacc9812ff543e7bc3b907\transformed\core-1.17.0\AndroidManifest.xml:24:9-44
+	android:name
+		ADDED from [androidx.core:core:1.17.0] C:\Users\AndyDennis\.gradle\caches\8.14.3\transforms\ebe433237ddacc9812ff543e7bc3b907\transformed\core-1.17.0\AndroidManifest.xml:23:9-81
+permission#com.mediadock.app.DYNAMIC_RECEIVER_NOT_EXPORTED_PERMISSION
+ADDED from [androidx.core:core:1.17.0] C:\Users\AndyDennis\.gradle\caches\8.14.3\transforms\ebe433237ddacc9812ff543e7bc3b907\transformed\core-1.17.0\AndroidManifest.xml:22:5-24:47
+	android:protectionLevel
+		ADDED from [androidx.core:core:1.17.0] C:\Users\AndyDennis\.gradle\caches\8.14.3\transforms\ebe433237ddacc9812ff543e7bc3b907\transformed\core-1.17.0\AndroidManifest.xml:24:9-44
+	android:name
+		ADDED from [androidx.core:core:1.17.0] C:\Users\AndyDennis\.gradle\caches\8.14.3\transforms\ebe433237ddacc9812ff543e7bc3b907\transformed\core-1.17.0\AndroidManifest.xml:23:9-81
+uses-permission#${applicationId}.DYNAMIC_RECEIVER_NOT_EXPORTED_PERMISSION
+ADDED from [androidx.core:core:1.17.0] C:\Users\AndyDennis\.gradle\caches\8.14.3\transforms\ebe433237ddacc9812ff543e7bc3b907\transformed\core-1.17.0\AndroidManifest.xml:26:5-97
+	android:name
+		ADDED from [androidx.core:core:1.17.0] C:\Users\AndyDennis\.gradle\caches\8.14.3\transforms\ebe433237ddacc9812ff543e7bc3b907\transformed\core-1.17.0\AndroidManifest.xml:26:22-94
+uses-permission#com.mediadock.app.DYNAMIC_RECEIVER_NOT_EXPORTED_PERMISSION
+ADDED from [androidx.core:core:1.17.0] C:\Users\AndyDennis\.gradle\caches\8.14.3\transforms\ebe433237ddacc9812ff543e7bc3b907\transformed\core-1.17.0\AndroidManifest.xml:26:5-97
+	android:name
+		ADDED from [androidx.core:core:1.17.0] C:\Users\AndyDennis\.gradle\caches\8.14.3\transforms\ebe433237ddacc9812ff543e7bc3b907\transformed\core-1.17.0\AndroidManifest.xml:26:22-94
+meta-data#androidx.lifecycle.ProcessLifecycleInitializer
+ADDED from [androidx.lifecycle:lifecycle-process:2.6.2] C:\Users\AndyDennis\.gradle\caches\8.14.3\transforms\81b2bd653ad258a590cdba09b199f0b2\transformed\lifecycle-process-2.6.2\AndroidManifest.xml:29:13-31:52
+	android:value
+		ADDED from [androidx.lifecycle:lifecycle-process:2.6.2] C:\Users\AndyDennis\.gradle\caches\8.14.3\transforms\81b2bd653ad258a590cdba09b199f0b2\transformed\lifecycle-process-2.6.2\AndroidManifest.xml:31:17-49
+	android:name
+		ADDED from [androidx.lifecycle:lifecycle-process:2.6.2] C:\Users\AndyDennis\.gradle\caches\8.14.3\transforms\81b2bd653ad258a590cdba09b199f0b2\transformed\lifecycle-process-2.6.2\AndroidManifest.xml:30:17-78
+meta-data#androidx.profileinstaller.ProfileInstallerInitializer
+ADDED from [androidx.profileinstaller:profileinstaller:1.4.0] C:\Users\AndyDennis\.gradle\caches\8.14.3\transforms\2bffc69b0a33e91a0380a1d2cabb7c02\transformed\profileinstaller-1.4.0\AndroidManifest.xml:29:13-31:52
+	android:value
+		ADDED from [androidx.profileinstaller:profileinstaller:1.4.0] C:\Users\AndyDennis\.gradle\caches\8.14.3\transforms\2bffc69b0a33e91a0380a1d2cabb7c02\transformed\profileinstaller-1.4.0\AndroidManifest.xml:31:17-49
+	android:name
+		ADDED from [androidx.profileinstaller:profileinstaller:1.4.0] C:\Users\AndyDennis\.gradle\caches\8.14.3\transforms\2bffc69b0a33e91a0380a1d2cabb7c02\transformed\profileinstaller-1.4.0\AndroidManifest.xml:30:17-85
+receiver#androidx.profileinstaller.ProfileInstallReceiver
+ADDED from [androidx.profileinstaller:profileinstaller:1.4.0] C:\Users\AndyDennis\.gradle\caches\8.14.3\transforms\2bffc69b0a33e91a0380a1d2cabb7c02\transformed\profileinstaller-1.4.0\AndroidManifest.xml:34:9-52:20
+	android:enabled
+		ADDED from [androidx.profileinstaller:profileinstaller:1.4.0] C:\Users\AndyDennis\.gradle\caches\8.14.3\transforms\2bffc69b0a33e91a0380a1d2cabb7c02\transformed\profileinstaller-1.4.0\AndroidManifest.xml:37:13-35
+	android:exported
+		ADDED from [androidx.profileinstaller:profileinstaller:1.4.0] C:\Users\AndyDennis\.gradle\caches\8.14.3\transforms\2bffc69b0a33e91a0380a1d2cabb7c02\transformed\profileinstaller-1.4.0\AndroidManifest.xml:38:13-36
+	android:permission
+		ADDED from [androidx.profileinstaller:profileinstaller:1.4.0] C:\Users\AndyDennis\.gradle\caches\8.14.3\transforms\2bffc69b0a33e91a0380a1d2cabb7c02\transformed\profileinstaller-1.4.0\AndroidManifest.xml:39:13-57
+	android:directBootAware
+		ADDED from [androidx.profileinstaller:profileinstaller:1.4.0] C:\Users\AndyDennis\.gradle\caches\8.14.3\transforms\2bffc69b0a33e91a0380a1d2cabb7c02\transformed\profileinstaller-1.4.0\AndroidManifest.xml:36:13-44
+	android:name
+		ADDED from [androidx.profileinstaller:profileinstaller:1.4.0] C:\Users\AndyDennis\.gradle\caches\8.14.3\transforms\2bffc69b0a33e91a0380a1d2cabb7c02\transformed\profileinstaller-1.4.0\AndroidManifest.xml:35:13-76
+intent-filter#action:name:androidx.profileinstaller.action.INSTALL_PROFILE
+ADDED from [androidx.profileinstaller:profileinstaller:1.4.0] C:\Users\AndyDennis\.gradle\caches\8.14.3\transforms\2bffc69b0a33e91a0380a1d2cabb7c02\transformed\profileinstaller-1.4.0\AndroidManifest.xml:40:13-42:29
+action#androidx.profileinstaller.action.INSTALL_PROFILE
+ADDED from [androidx.profileinstaller:profileinstaller:1.4.0] C:\Users\AndyDennis\.gradle\caches\8.14.3\transforms\2bffc69b0a33e91a0380a1d2cabb7c02\transformed\profileinstaller-1.4.0\AndroidManifest.xml:41:17-91
+	android:name
+		ADDED from [androidx.profileinstaller:profileinstaller:1.4.0] C:\Users\AndyDennis\.gradle\caches\8.14.3\transforms\2bffc69b0a33e91a0380a1d2cabb7c02\transformed\profileinstaller-1.4.0\AndroidManifest.xml:41:25-88
+intent-filter#action:name:androidx.profileinstaller.action.SKIP_FILE
+ADDED from [androidx.profileinstaller:profileinstaller:1.4.0] C:\Users\AndyDennis\.gradle\caches\8.14.3\transforms\2bffc69b0a33e91a0380a1d2cabb7c02\transformed\profileinstaller-1.4.0\AndroidManifest.xml:43:13-45:29
+action#androidx.profileinstaller.action.SKIP_FILE
+ADDED from [androidx.profileinstaller:profileinstaller:1.4.0] C:\Users\AndyDennis\.gradle\caches\8.14.3\transforms\2bffc69b0a33e91a0380a1d2cabb7c02\transformed\profileinstaller-1.4.0\AndroidManifest.xml:44:17-85
+	android:name
+		ADDED from [androidx.profileinstaller:profileinstaller:1.4.0] C:\Users\AndyDennis\.gradle\caches\8.14.3\transforms\2bffc69b0a33e91a0380a1d2cabb7c02\transformed\profileinstaller-1.4.0\AndroidManifest.xml:44:25-82
+intent-filter#action:name:androidx.profileinstaller.action.SAVE_PROFILE
+ADDED from [androidx.profileinstaller:profileinstaller:1.4.0] C:\Users\AndyDennis\.gradle\caches\8.14.3\transforms\2bffc69b0a33e91a0380a1d2cabb7c02\transformed\profileinstaller-1.4.0\AndroidManifest.xml:46:13-48:29
+action#androidx.profileinstaller.action.SAVE_PROFILE
+ADDED from [androidx.profileinstaller:profileinstaller:1.4.0] C:\Users\AndyDennis\.gradle\caches\8.14.3\transforms\2bffc69b0a33e91a0380a1d2cabb7c02\transformed\profileinstaller-1.4.0\AndroidManifest.xml:47:17-88
+	android:name
+		ADDED from [androidx.profileinstaller:profileinstaller:1.4.0] C:\Users\AndyDennis\.gradle\caches\8.14.3\transforms\2bffc69b0a33e91a0380a1d2cabb7c02\transformed\profileinstaller-1.4.0\AndroidManifest.xml:47:25-85
+intent-filter#action:name:androidx.profileinstaller.action.BENCHMARK_OPERATION
+ADDED from [androidx.profileinstaller:profileinstaller:1.4.0] C:\Users\AndyDennis\.gradle\caches\8.14.3\transforms\2bffc69b0a33e91a0380a1d2cabb7c02\transformed\profileinstaller-1.4.0\AndroidManifest.xml:49:13-51:29
+action#androidx.profileinstaller.action.BENCHMARK_OPERATION
+ADDED from [androidx.profileinstaller:profileinstaller:1.4.0] C:\Users\AndyDennis\.gradle\caches\8.14.3\transforms\2bffc69b0a33e91a0380a1d2cabb7c02\transformed\profileinstaller-1.4.0\AndroidManifest.xml:50:17-95
+	android:name
+		ADDED from [androidx.profileinstaller:profileinstaller:1.4.0] C:\Users\AndyDennis\.gradle\caches\8.14.3\transforms\2bffc69b0a33e91a0380a1d2cabb7c02\transformed\profileinstaller-1.4.0\AndroidManifest.xml:50:25-92

@@ -1,0 +1,1 @@
+import{a as e,n as t}from"./jsx-runtime-Wy9s6hX0.js";var n=e(t(),1),r=(0,n.createContext)(null);function i(){let e=(0,n.useContext)(r);if(!e)throw Error(`useDownloads must be used inside DownloadsProvider`);return e}var a=new Set([`queued`,`analyzing`,`downloading`,`processing`]);export{r as n,i as r,a as t};

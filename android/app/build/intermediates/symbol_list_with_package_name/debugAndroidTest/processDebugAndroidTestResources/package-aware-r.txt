@@ -1,0 +1,3 @@
+com.mediadock.app.test
+style WhiteBackgroundDialogTheme
+style WhiteBackgroundTheme
